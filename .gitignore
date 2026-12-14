@@ -1,0 +1,8 @@
+# El APK suelto de la raíz es una copia local; el publicado está en descargas/
+/Cacharro.apk
+.venv/
+__pycache__/
+data/
+build/
+.gradle/
+local.properties

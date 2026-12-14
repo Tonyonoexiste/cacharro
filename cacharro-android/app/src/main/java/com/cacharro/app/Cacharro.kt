@@ -1,0 +1,97 @@
+package com.cacharro.app
+
+import android.content.Context
+import android.os.Handler
+import android.os.Looper
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.text.Normalizer
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+/** Ajustes guardados, conexión con el servidor del portátil y el registro de la conversación. */
+object Cacharro {
+    private const val PREFS = "cacharro"
+
+    fun server(ctx: Context): String = prefs(ctx).getString("server", "")!!.trim().trimEnd('/')
+    fun token(ctx: Context): String = prefs(ctx).getString("token", "")!!.trim()
+    fun wakeWords(ctx: Context): List<String> =
+        prefs(ctx).getString("wake", "hey cacharro, oye cacharro, cacharro")!!
+            .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    fun listenEnabled(ctx: Context) = prefs(ctx).getBoolean("listen", false)
+
+    fun save(ctx: Context, server: String, token: String) {
+        var s = server.trim()
+        if (s.isNotEmpty() && !s.startsWith("http")) s = "http://$s"
+        if (s.isNotEmpty() && !Regex(":\\d+").containsMatchIn(s.substringAfter("://"))) s = "$s:8765"
+        prefs(ctx).edit().putString("server", s).putString("token", token.trim()).apply()
+    }
+
+    fun setListen(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("listen", on).apply()
+
+    private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+
+    // ---------- servidor ----------
+    /** Llamada bloqueante: úsala fuera del hilo principal. */
+    private fun request(ctx: Context, path: String, body: JSONObject?, timeoutMs: Int): JSONObject {
+        val base = server(ctx)
+        require(base.isNotEmpty()) { "Configura primero la dirección del portátil" }
+        val conn = URL(base + path).openConnection() as HttpURLConnection
+        conn.connectTimeout = 8000
+        conn.readTimeout = timeoutMs
+        conn.setRequestProperty("X-Cacharro-Token", token(ctx))
+        if (body != null) {
+            conn.requestMethod = "POST"
+            conn.doOutput = true
+            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            conn.outputStream.use { it.write(body.toString().toByteArray()) }
+        }
+        val code = conn.responseCode
+        val text = (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText() ?: ""
+        if (code == 401) throw IllegalStateException("La clave no es correcta")
+        if (code >= 400) throw IllegalStateException("El servidor respondió con error $code")
+        return JSONObject(text)
+    }
+
+    fun ping(ctx: Context) = request(ctx, "/api/ping", null, 8000)
+
+    fun ask(ctx: Context, text: String): String = try {
+        request(ctx, "/api/chat", JSONObject().put("text", text), 90000).optString("reply", "Hecho.")
+    } catch (e: java.net.SocketTimeoutException) {
+        "El portátil está tardando demasiado en contestar."
+    } catch (e: java.io.IOException) {
+        "No llego al portátil. ¿Está encendido y conectado?"
+    } catch (e: Exception) {
+        e.message ?: "Algo ha fallado."
+    }
+
+    // ---------- palabra de activación ----------
+    fun normalize(t: String): String =
+        Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
+
+    /** null = no han dicho "cacharro"; "" = sólo lo han llamado; otro texto = la orden. */
+    fun extractCommand(ctx: Context, heard: String): String? {
+        val alts = wakeWords(ctx).sortedByDescending { it.length }.joinToString("|") { Regex.escape(normalize(it)) }
+        val re = Regex("\\b(?:$alts|[ck]ach?arr?o)\\b[\\s,]*(.*)$")
+        return re.find(normalize(heard))?.groupValues?.get(1)?.trim()
+    }
+
+    // ---------- registro de la conversación (lo ve la pantalla principal) ----------
+    private val main = Handler(Looper.getMainLooper())
+    val lines = ArrayDeque<String>()
+    var status = "apagado"
+        private set
+    private val listeners = mutableSetOf<() -> Unit>()
+
+    fun log(msg: String) = main.post {
+        lines.addLast("${SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())}  $msg")
+        while (lines.size > 100) lines.removeFirst()
+        listeners.forEach { it() }
+    }
+
+    fun setStatus(s: String) = main.post { status = s; listeners.forEach { it() } }
+    fun listen(l: () -> Unit) { listeners += l }
+    fun unlisten(l: () -> Unit) { listeners -= l }
+}
