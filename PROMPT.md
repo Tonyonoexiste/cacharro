@@ -60,10 +60,20 @@ Quiero que construyas **Cacharro**, mi asistente personal por voz al estilo Jarv
 - Limitación a explicarme: tras reiniciar el móvil hay que abrir la app una vez (Android no deja activar el micrófono solo al arrancar).
 
 ### 9. Entregables
-- Código completo en dos carpetas: `cacharro` (servidor, panel, voz) y `cacharro-android` (app).
+- Código completo en dos carpetas: `cacharro-ligero` (servidor, panel, voz) y `cacharro-android` (app).
 - `Cacharro.apk` compilado y un ZIP de instalación (carpeta `cacharro` + APK + instrucciones), sin incluir nunca `data/` (API key, tokens de Gmail).
 - Un README en español con: cómo funciona, puesta en marcha paso a paso (API key de Gemini, cliente OAuth de Google, iniciar.bat), instalación en el portátil, Tailscale, instalación del APK, ejemplos de órdenes y cómo añadir apps.
 - Prueba todo lo que puedas sin mis credenciales (que el servidor arranque, que rechace sin clave, la detección de "hey cacharro", el bucle de herramientas con una respuesta simulada de Gemini, que el APK compila) y dime claramente qué no has podido probar.
+
+### 10. Versión completa basada en OpenUltron (carpeta `cacharro-pc`)
+Además, combina el proyecto https://github.com/codeWithNitish01/OpenUltron (Apache-2.0) con Cacharro, **usando OpenUltron como base** pero haciendo que funcione y se comporte como Cacharro:
+- Copia OpenUltron en `cacharro-pc/` (sin su carpeta `.git`, sin `.github` y sin el binario de Ollama para Mac de 77 MB). Conserva `LICENSE` y `NOTICE` y dale créditos en el README. El paquete interno puede seguir llamándose `ultron`.
+- **Palabra de activación "cacharro"** en lugar de "Ultron": cambia los modelos Whisper `tiny.en`/`base.en` por los multilingües `tiny`/`base`, con `language="es"`, `hotwords="Cacharro"` y una expresión regular con las formas en que Whisper escribe "cacharro" (cacharo, kacharro, cachorro...) y los saludos "oye", "hey", "hoy", "ey". Frases de parar ("para", "cállate", "basta") y alucinaciones típicas de Whisper en español ("Gracias.", "Subtítulos...") traducidas.
+- **Gemini como cerebro por defecto** usando el proveedor `gemini` que ya trae OpenUltron (endpoint compatible con OpenAI de Google, modelo `gemini-flash-latest`), sin necesitar OmniRoute ni Ollama; si Gemini falla y no hay Ollama, mensaje claro en español (sin clave / clave mala o sin internet).
+- **Todo en español**: personalidad de Cacharro en el prompt del sistema (responder siempre en español de España, frases cortas para voz), voz `es-ES-AlvaroNeural` con efecto robótico suave, menú de la bandeja y avisos en español, y **órdenes instantáneas en español** sin gastar Gemini: hora, fecha, volumen (subir, bajar, poner al N), silencio, pausa, siguiente/anterior, brillo, bloquear el PC, qué hay en pantalla, aprender/olvidar mi voz y abrir apps (con nombres de apps de Windows en español: calculadora, bloc de notas...). Confirmaciones de borradores con "sí", "vale", "envíalo" / "no", "cancela".
+- **App Android de Cacharro compatible**: añade `/api/ping` y `/api/chat` (`{"text"}` → `{"reply"}`) al servidor de OpenUltron, en el puerto 8765, usando como clave la "phone key" de OpenUltron (cabecera `X-Cacharro-Token`). El servidor escucha en la red para el móvil, así que el guardián debe mirar **la IP real del cliente** además de la cabecera Host (si no, cualquiera de la wifi entraría con `Host: localhost`). Sin clave desde la red: 401. Desde el propio PC, rechaza webs de otros orígenes y exige JSON. En la bandeja, opción "Conectar el móvil (dirección y clave)".
+- **Siempre encendido**: instalador `instalar_cacharro.bat` + `.ps1` (UTF-8 con BOM) que busca Python 3.11–3.13, crea `.venv`, instala `.[server,desktop,ultron-desktop,browser]` más comtypes, scipy y onnxruntime, pide la clave de Gemini y la guarda en `%USERPROFILE%\.openjarvis\cloud-keys.env`, lo arranca con Windows, evita que el portátil se duerma, abre el puerto 8765 solo en redes privadas, crea un acceso directo en el escritorio y muestra la clave del móvil. La ventana del orbe (HUD) solo si hay Node.js.
+- Pruébalo con Whisper de verdad: genera "Oye cacharro, ¿qué hora es?" con una voz española de edge-tts y comprueba que se activa, y que una frase normal no lo activa.
 
 ### Ideas para más adelante (no hace falta hacerlas ya)
 - Voz más natural (edge-tts o ElevenLabs).

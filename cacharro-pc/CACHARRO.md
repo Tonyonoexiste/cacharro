@@ -1,0 +1,68 @@
+# Cacharro (versión completa) 🤖
+
+Esta carpeta es **OpenUltron** convertido en **Cacharro**: le dices **"oye cacharro, ¿qué hora es?"** y te contesta en voz alta, en español.
+
+Basado en [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) (licencia Apache-2.0, ver `LICENSE` y `NOTICE`), que a su vez se basa en OpenJarvis de Stanford. El código interno sigue llamándose `ultron` para poder traer mejoras del proyecto original.
+
+## Qué cambia respecto a OpenUltron
+
+| | OpenUltron | Cacharro |
+|---|---|---|
+| Palabra de activación | "Ultron" | **"oye cacharro"**, "hey cacharro", "cacharro" |
+| Idioma | inglés | **español** (Whisper multilingüe, respuestas en español) |
+| Voz | inglesa con efecto metálico | **es-ES-AlvaroNeural** con un toque robótico suave |
+| Cerebro | OmniRoute / NVIDIA / Ollama | **Google Gemini** con tu API key (`gemini-flash-latest`) |
+| Órdenes instantáneas | en inglés | también **en español**: hora, fecha, volumen, música, brillo, bloquear, abrir apps |
+| Móvil | app Tauri por Tailscale | también la **app Android de Cacharro** (`../descargas/Cacharro.apk`) |
+| Siempre encendido | a mano | **instalador** que lo arranca con Windows y no deja dormir el portátil |
+
+Sigue teniendo todo lo de OpenUltron: reconoce solo **tu voz** (di "aprende mi voz"), **modo piloto** (maneja el PC por ti), "¿qué hay en mi pantalla?", Gmail, tiempo, búsqueda web, recordatorios, Telegram, protección de contraseñas y registro de acciones.
+
+## Instalar (Windows 10/11)
+
+1. Instala **Python 3.13** desde https://www.python.org/downloads/ (marca *Add python.exe to PATH*).
+2. Consigue una **clave de Gemini** gratis en https://aistudio.google.com/apikey.
+3. Doble clic en **`instalar_cacharro.bat`**. Instala todo (unos 2 GB), te pide la clave de Gemini y además:
+   - lo arranca con Windows (icono junto al reloj),
+   - evita que el portátil se duerma enchufado o con la tapa cerrada,
+   - abre el puerto 8765 solo en redes privadas, para el móvil,
+   - te muestra la **clave del móvil**.
+4. La primera vez descarga el modelo de voz (Whisper): espera un par de minutos y di **"Oye cacharro, ¿qué hora es?"**.
+
+Para abrirlo otra vez: acceso **Cacharro** del escritorio o `Iniciar Cacharro.cmd`.
+
+## Hablarle desde el móvil
+
+1. Instala `Cacharro.apk` (en la carpeta `descargas` del repositorio).
+2. En la bandeja del PC: clic derecho en el icono → **Conectar el móvil (dirección y clave)**.
+3. En la app escribe esa dirección (por ejemplo `192.168.1.50:8765`) y la clave.
+4. Fuera de casa: instala **Tailscale** en el PC y en el móvil con la misma cuenta y usa la dirección de Tailscale.
+
+Sin la clave, nadie de tu red puede usarlo: el servidor comprueba la IP real de quien llama, no solo la cabecera.
+
+## Ajustes
+
+Todo está en `%USERPROFILE%\.openjarvis\cloud-keys.env` (nunca se sube a GitHub):
+
+| Variable | Para qué |
+|---|---|
+| `GEMINI_API_KEY` | tu clave de Gemini |
+| `ULTRON_BRAIN_MODEL` | otro modelo de Gemini (por defecto `gemini-flash-latest`) |
+| `ULTRON_API_PORT` | puerto (8765, el que usa la app Android) |
+| `CACHARRO_REMOTO` | `0` para que solo funcione en este PC, sin móvil |
+| `CACHARRO_HUD` | `1` para abrir la ventana con el orbe (necesita Node.js 22) |
+| `ULTRON_DESKTOP_STT` | `small` para entender mejor (más lento) en lugar de `base` |
+| `ULTRON_VOICE` | otra voz, p. ej. `es-ES-ElviraNeural` o `es-MX-JorgeNeural` |
+| `ULTRON_FX` | efecto robótico: `0` limpio, `0.5` por defecto, `1` como Ultron |
+| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | Gmail (contraseña de aplicación de Google) |
+
+Si no te entiende "cacharro", añade cómo lo escribe en `_ULTRON` de `src/ultron/ultron_desktop.py` (lo ves en `%USERPROFILE%\.openjarvis\desktop.log`, líneas `Burst:`).
+
+## Qué se ha probado
+
+- La palabra "cacharro" con Whisper real y voz sintética española: se activa con "oye cacharro", "hey cacharro" y "cacharro", y no con una frase cualquiera.
+- Las órdenes rápidas en español y que lo demás va a Gemini.
+- El servidor arrancado de verdad: la app del móvil conecta con la clave; sin clave, desde la red recibe 401, también con una cabecera Host falsa.
+- Mensajes claros si falta la clave de Gemini o no es válida.
+
+Sin probar todavía: una clave real de Gemini, el instalador completo en el portátil y la app en un móvil.
