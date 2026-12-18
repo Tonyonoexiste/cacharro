@@ -47,6 +47,7 @@ Todo está en `%USERPROFILE%\.openjarvis\cloud-keys.env` (nunca se sube a GitHub
 | Variable | Para qué |
 |---|---|
 | `GEMINI_API_KEY` | tu clave de Gemini |
+| `ULTRON_PROVIDER` | `gemini` (por defecto) o `nvidia` (con `NVIDIA_API_KEY`, gratis en build.nvidia.com) |
 | `ULTRON_BRAIN_MODEL` | otro modelo de Gemini (por defecto `gemini-flash-latest`) |
 | `ULTRON_API_PORT` | puerto (8765, el que usa la app Android) |
 | `CACHARRO_REMOTO` | `0` para que solo funcione en este PC, sin móvil |

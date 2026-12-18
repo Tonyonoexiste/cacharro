@@ -27,7 +27,7 @@ if (-not (Test-Path ".venv\Scripts\python.exe")) { & py "-$pyver" -m venv .venv 
 & .\.venv\Scripts\python.exe -m pip install -e ".[server,desktop,ultron-desktop,browser]" comtypes scipy onnxruntime -q
 if ($LASTEXITCODE -ne 0) { Write-Host "Falló la instalación de dependencias." -ForegroundColor Red; exit 1 }
 
-Paso "3/7 Clave de Gemini"
+Paso "3/7 Cerebro: Gemini o NVIDIA"
 New-Item -ItemType Directory -Force $conf | Out-Null
 $old = @{}
 if (Test-Path $keys) {
@@ -35,18 +35,28 @@ if (Test-Path $keys) {
         if ($l -match '^\s*([^#=]+?)\s*=\s*(.*)$') { $old[$Matches[1]] = $Matches[2] }
     }
 }
-$gem = $old["GEMINI_API_KEY"]
-if ($gem) {
-    Write-Host "Ya hay una clave de Gemini guardada (termina en ...$($gem.Substring([Math]::Max(0, $gem.Length - 4))))."
-    $n = Read-Host "Pega otra para cambiarla, o pulsa Enter para dejarla"
-    if ($n.Trim()) { $gem = $n.Trim() }
+Write-Host "  1) Google Gemini  (recomendado: el que mejor usa las herramientas)"
+Write-Host "  2) NVIDIA (Nemotron)"
+$actual = if ($old["ULTRON_PROVIDER"] -eq "nvidia") { "2" } else { "1" }
+$elige = (Read-Host "Elige 1 o 2 [Enter = $actual]").Trim()
+if (-not $elige) { $elige = $actual }
+if ($elige -eq "2") {
+    $prov = "nvidia"; $var = "NVIDIA_API_KEY"; $web = "https://build.nvidia.com (inicia sesión > Get API Key; empieza por nvapi-)"
 } else {
-    Write-Host "Consíguela gratis en https://aistudio.google.com/apikey"
-    $gem = (Read-Host "Pega aquí tu clave de Gemini").Trim()
+    $prov = "gemini"; $var = "GEMINI_API_KEY"; $web = "https://aistudio.google.com/apikey"
+}
+$k = $old[$var]
+if ($k) {
+    Write-Host "Ya hay una clave guardada (termina en ...$($k.Substring([Math]::Max(0, $k.Length - 4))))."
+    $n = Read-Host "Pega otra para cambiarla, o pulsa Enter para dejarla"
+    if ($n.Trim()) { $k = $n.Trim() }
+} else {
+    Write-Host "Consíguela gratis en $web"
+    $k = (Read-Host "Pega aquí tu clave").Trim()
 }
 $hud = if (Get-Command node -ErrorAction SilentlyContinue) { "1" } else { "0" }
-$old["GEMINI_API_KEY"] = $gem
-$old["ULTRON_PROVIDER"] = "gemini"
+$old[$var] = $k
+$old["ULTRON_PROVIDER"] = $prov
 $old["ULTRON_API_PORT"] = "$port"
 $old["CACHARRO_LANG"] = "es"
 $old["CACHARRO_REMOTO"] = "1"

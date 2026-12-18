@@ -542,10 +542,14 @@ def _sin_cerebro() -> str:
     """Cacharro: Gemini failed and there is no local Ollama either; say why, in Spanish."""
     from ultron.server.cloud_router import _load_keys
 
-    if not (os.environ.get("GEMINI_API_KEY") or _load_keys().get("GEMINI_API_KEY")):
-        return "No tengo clave de Gemini. Vuelve a ejecutar el instalador y pégala."
+    prov = os.environ.get("ULTRON_PROVIDER", "gemini").strip().lower()
+    nombre = {"gemini": "Gemini", "nvidia": "NVIDIA"}.get(prov, prov)
+    if prov in PROVIDERS:
+        var = PROVIDERS[prov][1]
+        if not (os.environ.get(var) or _load_keys().get(var)):
+            return f"No tengo clave de {nombre}. Vuelve a ejecutar el instalador y pégala."
     return (
-        "No consigo hablar con Gemini. Revisa que la clave sea correcta y que haya "
+        f"No consigo hablar con {nombre}. Revisa que la clave sea correcta y que haya "
         "internet; si acabas de usarlo mucho, espera un minuto."
     )
 
