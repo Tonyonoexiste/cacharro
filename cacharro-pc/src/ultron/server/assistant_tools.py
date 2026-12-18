@@ -107,15 +107,29 @@ TOOLS = [
     ),
     _fn(
         "calendar_events",
-        "The user's Google Calendar events for a day ('today', 'tomorrow' or YYYY-MM-DD).",
+        "The user's calendar events (Google Calendar and Outlook) from a day ('today', 'tomorrow' "
+        "or YYYY-MM-DD) for 'days' days. Each event has an id (e1, e2…) to change or delete it.",
         {"day": _S, "days": _I},
     ),
     _fn(
         "add_calendar_event",
-        "Add an event to the user's Google Calendar (opens it pre-filled; the user clicks Save). "
-        "'start' is local 'YYYY-MM-DD HH:MM'.",
-        {"title": _S, "start": _S, "minutes": _I},
+        "Add an event to the user's calendar (the user confirms first). 'start' is local "
+        "'YYYY-MM-DD HH:MM'. 'calendar' = 'google', 'outlook' or an account address, only if the user said.",
+        {"title": _S, "start": _S, "minutes": _I, "location": _S, "calendar": _S},
         ["title", "start"],
+    ),
+    _fn(
+        "update_calendar_event",
+        "Change an event (title, start 'YYYY-MM-DD HH:MM', length in minutes, location). Use the id "
+        "from calendar_events; list the events first if you don't have it. The user confirms first.",
+        {"id": _S, "title": _S, "start": _S, "minutes": _I, "location": _S},
+        ["id"],
+    ),
+    _fn(
+        "delete_calendar_event",
+        "Delete an event by its id from calendar_events. The user confirms first.",
+        {"id": _S},
+        ["id"],
     ),
     _fn(
         "morning_brief",
@@ -272,6 +286,22 @@ def _parse_when(at: str | None, in_minutes: Any) -> datetime | None:
     return None
 
 
+_DIAS = ["lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo"]
+_MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto",
+          "septiembre", "octubre", "noviembre", "diciembre"]
+
+
+def _es(dt: datetime, todo_el_dia: bool = False) -> str:
+    """'hoy a las 17:00', 'mañana a las 9:30', 'el jueves 24 de diciembre a las 18:00'."""
+    d = dt.date()
+    dia = (
+        "hoy" if d == date.today()
+        else "mañana" if d == date.today() + timedelta(1)
+        else f"el {_DIAS[d.weekday()]} {d.day} de {_MESES[d.month - 1]}"
+    )
+    return dia + ("" if todo_el_dia else f" a las {dt:%H:%M}")
+
+
 def _nice(dt: datetime) -> str:
     day = (
         "today"
@@ -413,10 +443,14 @@ def _day(raw: str | None) -> date:
 
 
 def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, str]]:
-    import recurring_ical_events
+    from ultron.server import calendario
 
     start = datetime.combine(_day(day), datetime.min.time()).astimezone()
-    end = start + timedelta(days=max(1, min(int(days or 1), 7)))
+    end = start + timedelta(days=max(1, min(int(days or 1), 31)))
+    if calendario.hay_cuentas():
+        return calendario.eventos(start, end)
+    import recurring_ical_events
+
     out = []
     for ev in recurring_ical_events.of(_calendar()).between(start, end):
         s = ev.get("DTSTART").dt
@@ -690,12 +724,69 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             calendar_events(args.get("day"), args.get("days") or 1),
         )
 
+    if name in ("update_calendar_event", "delete_calendar_event"):
+        from ultron.server import calendario
+
+        try:
+            ev = calendario.evento(args.get("id", ""))
+        except LookupError as exc:
+            return str(exc)
+        donde = f"{ev['cuenta']['tipo'].capitalize()} ({ev['cuenta']['cuenta']})"
+        que = f"«{ev['titulo']}» ({_es(ev['inicio'].replace(tzinfo=None), ev['todo_el_dia'])})"
+        if name == "delete_calendar_event":
+            return {
+                "confirm": f"Voy a borrar {que} de tu calendario de {donde}. ¿Lo borro? Di sí o cancela.",
+                "action": "cal_delete",
+                "args": {"id": args["id"]},
+            }
+        cambios: dict[str, Any] = {}
+        partes = []
+        if str(args.get("title") or "").strip():
+            cambios["title"] = str(args["title"]).strip()[:150]
+            partes.append(f"el título a «{cambios['title']}»")
+        if args.get("start"):
+            when = _parse_when(args.get("start"), None)
+            if when is None:
+                return "I need the new start as local 'YYYY-MM-DD HH:MM'."
+            cambios["start"] = f"{when:%Y-%m-%d %H:%M}"
+            partes.append(f"la hora para {_es(when)}")
+        if args.get("minutes"):
+            cambios["minutes"] = max(5, min(int(args["minutes"]), 24 * 60))
+            partes.append(f"la duración a {cambios['minutes']} minutos")
+        if args.get("location") is not None and str(args.get("location")).strip():
+            cambios["location"] = str(args["location"]).strip()[:150]
+            partes.append(f"el lugar a {cambios['location']}")
+        if not partes:
+            return "Nothing to change: ask the user what to change."
+        return {
+            "confirm": f"Voy a cambiar en {que} " + ", ".join(partes) + ". ¿Lo cambio? Di sí o cancela.",
+            "action": "cal_update",
+            "args": {"id": args["id"], **cambios},
+        }
+
     if name == "add_calendar_event":
         title = str(args.get("title", "")).strip()[:150]
         start = _parse_when(args.get("start"), None)
         if not title or start is None:
             return "I need a title and a start time (local 'YYYY-MM-DD HH:MM')."
-        end = start + timedelta(minutes=int(args.get("minutes") or 60))
+        minutes = max(5, min(int(args.get("minutes") or 60), 24 * 60))
+        from ultron.server import calendario
+
+        if calendario.hay_cuentas():
+            try:
+                cal = calendario.cuenta(args.get("calendar"))
+            except RuntimeError as exc:
+                return str(exc)
+            lugar = str(args.get("location") or "").strip()[:150]
+            return {
+                "confirm": f"Voy a poner «{title}» {_es(start)} ({minutes} min"
+                + (f", en {lugar}" if lugar else "")
+                + f") en tu calendario de {cal['tipo'].capitalize()} ({cal['cuenta']}). ¿Lo pongo? Di sí o cancela.",
+                "action": "cal_create",
+                "args": {"calendar": cal["cuenta"], "title": title, "start": f"{start:%Y-%m-%d %H:%M}",
+                         "minutes": minutes, "location": lugar},
+            }
+        end = start + timedelta(minutes=minutes)
         fmt = "%Y%m%dT%H%M%S"
         url = (
             "https://calendar.google.com/calendar/render?action=TEMPLATE"
@@ -888,6 +979,23 @@ def execute(action: str, args: dict[str, Any]) -> str:
             if args["action"] != "sleep"
             else "Going to sleep."
         )
+    if action.startswith("cal_"):
+        from ultron.server import calendario
+
+        try:
+            if action == "cal_create":
+                start = datetime.strptime(args["start"], "%Y-%m-%d %H:%M")
+                cal = calendario.crear(args.get("calendar"), args["title"], start, int(args["minutes"]), args.get("location", ""))
+                return f"Hecho: «{args['title']}» puesto {_es(start)} en el calendario de {cal}."
+            if action == "cal_update":
+                start = datetime.strptime(args["start"], "%Y-%m-%d %H:%M") if args.get("start") else None
+                ev = calendario.modificar(args["id"], args.get("title"), start, args.get("minutes"), args.get("location"))
+                return f"Hecho: he cambiado «{args.get('title') or ev['titulo']}»."
+            if action == "cal_delete":
+                ev = calendario.borrar(args["id"])
+                return f"Hecho: he borrado «{ev['titulo']}»."
+        except Exception as exc:
+            return f"No he podido hacerlo en el calendario: {exc}"
     return f"Unknown action {action}"
 
 

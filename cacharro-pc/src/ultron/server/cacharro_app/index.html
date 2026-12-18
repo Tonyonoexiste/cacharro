@@ -164,6 +164,24 @@
       <div class="hint">Cacharro lee los no leídos de todas las cuentas y prepara borradores; antes de enviar siempre te pregunta. Puedes decir «envíalo desde mi Outlook».</div>
     </div>
     <div class="card">
+      <h2>Calendario (Google y Outlook)</h2>
+      <div id="cals"></div>
+      <div class="row" style="margin-top:12px;flex-wrap:wrap">
+        <button class="btn p" id="cal-g">Conectar Google Calendar</button>
+        <button class="btn p" id="cal-o">Conectar calendario de Outlook</button>
+      </div>
+      <div id="g-noid" style="margin-top:8px">
+        <label>ID de cliente de Google <span id="hint-gid"></span></label>
+        <input type="text" id="gid" placeholder="xxxxxxxx.apps.googleusercontent.com">
+        <label>Secreto del cliente</label>
+        <input type="password" id="gsec" placeholder="GOCSPX-…">
+        <div class="hint">Solo se pone una vez. Cómo sacarlo: CACHARRO.md › «Calendario». Outlook usa el mismo ID de Microsoft que el correo.</div>
+      </div>
+      <div id="cal-code" class="hint" style="margin-top:10px"></div>
+      <div class="hint" id="calmsg"></div>
+      <div class="hint">Cacharro puede ver, poner, cambiar y borrar eventos; antes de cambiar nada siempre te pregunta. Prueba: «¿qué tengo mañana?», «ponme dentista el jueves a las 5», «mueve el dentista a las 6».</div>
+    </div>
+    <div class="card">
       <h2>Voz</h2>
       <label>Voz de Cacharro</label>
       <select id="voz"></select>
@@ -401,6 +419,7 @@ async function loadAjustes() {
   $("#hint-nvidia").textContent = AJ.claves.nvidia ? "(guardada " + AJ.claves.nvidia + ")" : "(sin clave)";
   $("#hint-tg").textContent = AJ.telegram ? "(guardado " + AJ.telegram + ")" : "";
   pintaCuentas(AJ.cuentas, AJ.outlook_id);
+  pintaCals(AJ.calendarios, AJ.google_id);
   $("#voz").innerHTML = Object.entries(AJ.voces).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   $("#voz").value = AJ.voz; $("#fx").value = AJ.fx; $("#fxv").textContent = Number(AJ.fx).toFixed(1);
   if (AJ.movil) { $("#clave").textContent = AJ.movil.clave;
@@ -457,6 +476,44 @@ function msPinta(o) {
   const el = $("#ms-code");
   if (o.estado === "esperando") el.innerHTML = `Abre <a href="${esc(o.web)}" target="_blank">${esc(o.web)}</a>, escribe este código y acepta:<div style="font-size:26px;letter-spacing:4px;color:var(--c);margin:6px 0">${esc(o.codigo)}</div>Esperando a que lo autorices…`;
   else if (o.estado === "hecho") el.innerHTML = "✓ Añadida " + esc(o.correo);
+  else if (o.estado === "error") el.innerHTML = "<span class='err'>✗ " + esc(o.mensaje) + "</span>";
+}
+
+// calendario
+function calmsg(t, cls = "") { const m = $("#calmsg"); m.className = "hint " + cls; m.textContent = t; }
+function pintaCals(cs, hayG) {
+  $("#cals").innerHTML = cs.length ? cs.map((c) => `<div class="row" style="justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)">
+      <span>📅 ${esc(c.cuenta)} <span class="hint">${c.tipo === "google" ? "Google Calendar" : "Outlook"}</span></span>
+      <button class="btn" data-qcal="${esc(c.tipo)}|${esc(c.cuenta)}">Quitar</button></div>`).join("")
+    : "<p class='hint'>Todavía no hay ningún calendario conectado.</p>";
+  document.querySelectorAll("[data-qcal]").forEach((b) => b.onclick = async () => {
+    const [tipo, cuenta] = b.dataset.qcal.split("|");
+    if (!confirm("¿Desconectar el calendario de " + cuenta + "?")) return;
+    try { const d = await api("/api/cacharro/calendarios/quitar", { method: "POST", body: JSON.stringify({ tipo, cuenta }) });
+      pintaCals(d.calendarios, d.google_id); calmsg("Calendario desconectado"); } catch (e) { calmsg("✗ " + e.message, "err"); }
+  });
+  $("#hint-gid").textContent = hayG ? "(guardado)" : "";
+}
+let calTimer = null;
+async function conectarCal(tipo) {
+  try {
+    if (tipo === "google" && ($("#gid").value.trim() || $("#gsec").value.trim())) {
+      await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ google_id: $("#gid").value.trim(), google_secreto: $("#gsec").value.trim() }) });
+      $("#gid").value = ""; $("#gsec").value = "";
+    }
+    const d = await api("/api/cacharro/calendarios", { method: "POST", body: JSON.stringify({ tipo }) });
+    calPinta(d.conexion); clearInterval(calTimer);
+    calTimer = setInterval(async () => { const r = await api("/api/cacharro/calendarios").catch(() => null); if (!r) return;
+      calPinta(r.conexion); if (r.conexion.estado !== "esperando") { clearInterval(calTimer); pintaCals(r.calendarios, r.google_id); } }, 3000);
+  } catch (e) { calmsg("✗ " + e.message, "err"); }
+}
+$("#cal-g").onclick = () => conectarCal("google");
+$("#cal-o").onclick = () => conectarCal("outlook");
+function calPinta(o) {
+  const el = $("#cal-code");
+  if (o.estado === "esperando" && o.tipo === "google") el.innerHTML = `Se ha abierto Google en el navegador: elige tu cuenta y acepta. Si no se abre, <a href="${esc(o.url)}" target="_blank">pulsa aquí</a>.`;
+  else if (o.estado === "esperando") el.innerHTML = `Abre <a href="${esc(o.web)}" target="_blank">${esc(o.web)}</a>, escribe este código y acepta:<div style="font-size:26px;letter-spacing:4px;color:var(--c);margin:6px 0">${esc(o.codigo)}</div>Esperando…`;
+  else if (o.estado === "hecho") el.innerHTML = "✓ Conectado " + esc(o.cuenta);
   else if (o.estado === "error") el.innerHTML = "<span class='err'>✗ " + esc(o.mensaje) + "</span>";
 }
 </script>

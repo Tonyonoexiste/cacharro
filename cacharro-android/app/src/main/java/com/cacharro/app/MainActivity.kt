@@ -130,6 +130,8 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.saveServerBtn).setOnClickListener { saveAjustes() }
         findViewById<Button>(R.id.addGmail).setOnClickListener { addGmail() }
         findViewById<Button>(R.id.addOutlook).setOnClickListener { addOutlook() }
+        findViewById<Button>(R.id.calGoogle).setOnClickListener { conectarCal("google") }
+        findViewById<Button>(R.id.calOutlook).setOnClickListener { conectarCal("outlook") }
 
         applyColors(Cacharro.color(this), Cacharro.acento(this))
         if (Cacharro.listenEnabled(this) && Cacharro.status == "apagado") startListening()
@@ -315,6 +317,7 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.hintGemini).text = "Clave de Gemini " + (claves?.optString("gemini")?.takeIf { it.isNotEmpty() }?.let { "(guardada $it)" } ?: "(sin clave)")
         findViewById<TextView>(R.id.hintNvidia).text = "Clave de NVIDIA " + (claves?.optString("nvidia")?.takeIf { it.isNotEmpty() }?.let { "(guardada $it)" } ?: "(sin clave)")
         d.optJSONArray("cuentas")?.let { pintaCuentas(it) }
+        d.optJSONArray("calendarios")?.let { pintaCals(it) }
         val v = d.optJSONObject("voces")
         if (v != null) {
             voces = v.keys().asSequence().toList()
@@ -419,6 +422,72 @@ class MainActivity : Activity() {
                 t.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(o.optString("web")))) }
             }
             "hecho" -> t.text = "✅ Añadida ${o.optString("correo")}"
+            "error" -> t.text = "❌ ${o.optString("mensaje")}"
+        }
+    }
+
+    // ---------- calendario ----------
+    private fun pintaCals(cs: org.json.JSONArray) {
+        val list = findViewById<android.widget.LinearLayout>(R.id.calsList)
+        list.removeAllViews()
+        if (cs.length() == 0) list.addView(TextView(this).apply { text = "Todavía no hay ningún calendario."; setTextColor(getColor(R.color.dim)) })
+        for (i in 0 until cs.length()) {
+            val c = cs.getJSONObject(i)
+            val cuenta = c.optString("cuenta"); val tipo = c.optString("tipo")
+            val row = android.widget.LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(this).apply {
+                text = "📅 $cuenta\n" + if (tipo == "google") "Google Calendar" else "Outlook"
+                setTextColor(getColor(R.color.text)); textSize = 14f
+            }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(Button(this, null, 0, R.style.Btn).apply {
+                text = "Quitar"
+                setOnClickListener {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setMessage("¿Desconectar el calendario de $cuenta?")
+                        .setPositiveButton("Quitar") { _, _ ->
+                            thread {
+                                try { val d = Cacharro.quitarCalendario(this@MainActivity, tipo, cuenta); runOnUiThread { pintaCals(d.getJSONArray("calendarios")) } }
+                                catch (e: Exception) { runOnUiThread { toast(e.message ?: "Error") } }
+                            }
+                        }
+                        .setNegativeButton("Cancelar", null).show()
+                }
+            })
+            list.addView(row)
+        }
+    }
+
+    private fun conectarCal(tipo: String) {
+        val t = findViewById<TextView>(R.id.calCode)
+        t.text = "Conectando…"
+        thread {
+            try {
+                var d = Cacharro.conectarCalendario(this, tipo)
+                runOnUiThread { pintaCal(d.getJSONObject("conexion")) }
+                while (d.getJSONObject("conexion").optString("estado") == "esperando" && !isDestroyed) {
+                    Thread.sleep(3000)
+                    d = Cacharro.calendarios(this)
+                    val o = d.getJSONObject("conexion")
+                    runOnUiThread { pintaCal(o); if (o.optString("estado") != "esperando") pintaCals(d.getJSONArray("calendarios")) }
+                }
+            } catch (e: Exception) { runOnUiThread { t.text = "❌ ${e.message}" } }
+        }
+    }
+
+    private fun pintaCal(o: JSONObject) {
+        val t = findViewById<TextView>(R.id.calCode)
+        when (o.optString("estado")) {
+            "esperando" -> if (o.optString("tipo") == "google") t.text = "Se ha abierto Google en el navegador del PC: elige tu cuenta y acepta allí."
+            else {
+                val sp = android.text.SpannableStringBuilder("Abre ${o.optString("web")}, escribe este código y acepta:\n")
+                val st = sp.length
+                sp.append(o.optString("codigo"))
+                sp.setSpan(android.text.style.RelativeSizeSpan(1.8f), st, sp.length, 0)
+                sp.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(Cacharro.color(this))), st, sp.length, 0)
+                t.text = sp
+                t.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(o.optString("web")))) }
+            }
+            "hecho" -> t.text = "✅ Conectado ${o.optString("cuenta")}"
             "error" -> t.text = "❌ ${o.optString("mensaje")}"
         }
     }

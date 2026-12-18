@@ -11,6 +11,9 @@ GET  /api/cacharro/desktop     what the tray app applies (colour, voice, listen 
 GET  /api/cacharro/correos     mail accounts (Gmail and Outlook) and the Outlook sign-in state
 POST /api/cacharro/correos     add one: {"tipo":"gmail","correo","clave"} or {"tipo":"outlook"}
 POST /api/cacharro/correos/quitar {"correo"}  remove one
+GET  /api/cacharro/calendarios connected calendars (Google and Outlook) and the sign-in state
+POST /api/cacharro/calendarios {"tipo":"google"|"outlook"}  connect one (Google opens this PC's browser)
+POST /api/cacharro/calendarios/quitar {"tipo","cuenta"}  disconnect one
 
 From another device every request needs the phone key (X-Cacharro-Token or
 X-Ultron-Phone): phone_link.guard_middleware checks it, looking at the
@@ -286,6 +289,8 @@ def ajustes(request: Request) -> dict[str, Any]:
         "claves": {p: _hint(_value(v)) for p, v in PROVEEDORES.items()},
         "cuentas": _cuentas(),
         "outlook_id": bool(_value("OUTLOOK_CLIENT_ID")),
+        "google_id": bool(_value("GOOGLE_CLIENT_ID") and _value("GOOGLE_CLIENT_SECRET")),
+        "calendarios": _calendarios(),
         "telegram": _hint(_value("TELEGRAM_BOT_TOKEN")),
         "local": _is_local(request),
     }
@@ -304,6 +309,8 @@ class _Ajustes(BaseModel):
     gmail_clave: str | None = Field(None, max_length=100)
     telegram: str | None = Field(None, max_length=200)
     outlook_id: str | None = Field(None, max_length=80)
+    google_id: str | None = Field(None, max_length=200)
+    google_secreto: str | None = Field(None, max_length=100)
     color: str | None = None
     acento: str | None = None
     voz: str | None = None
@@ -333,6 +340,12 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         if not re.fullmatch(r"[0-9a-fA-F-]{36}", req.outlook_id.strip()):
             raise HTTPException(400, "El ID de aplicación de Microsoft tiene 36 caracteres (xxxxxxxx-xxxx-…)")
         keys["OUTLOOK_CLIENT_ID"] = req.outlook_id.strip()
+    if req.google_id and req.google_id.strip():
+        if not re.fullmatch(r"[\w-]+\.apps\.googleusercontent\.com", req.google_id.strip()):
+            raise HTTPException(400, "El ID de cliente de Google termina en .apps.googleusercontent.com")
+        keys["GOOGLE_CLIENT_ID"] = req.google_id.strip()
+    if req.google_secreto and req.google_secreto.strip():
+        keys["GOOGLE_CLIENT_SECRET"] = req.google_secreto.strip()
     if req.telegram and req.telegram.strip():
         keys["TELEGRAM_BOT_TOKEN"] = req.telegram.strip()
     if keys:
@@ -413,3 +426,66 @@ def quitar_correo(req: _Quitar, request: Request) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(400, str(exc)) from None
     return correos(request)
+
+
+# -- calendars -------------------------------------------------------------------------------
+
+
+def _calendarios() -> list[dict[str, str]]:
+    from ultron.server import calendario
+
+    return calendario.listar()
+
+
+@router.get("/api/cacharro/calendarios")
+def calendarios(request: Request) -> dict[str, Any]:
+    _guard(request)
+    from ultron.server import calendario
+
+    return {
+        "calendarios": calendario.listar(),
+        "google_id": bool(_value("GOOGLE_CLIENT_ID") and _value("GOOGLE_CLIENT_SECRET")),
+        "outlook_id": bool(_value("OUTLOOK_CLIENT_ID")),
+        "conexion": calendario.estado_conexion(),
+    }
+
+
+class _Calendario(BaseModel):
+    tipo: str
+
+
+@router.post("/api/cacharro/calendarios")
+def conectar_calendario(req: _Calendario, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    from ultron.server import calendario
+
+    for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "OUTLOOK_CLIENT_ID"):
+        if _value(k):
+            os.environ.setdefault(k, _value(k))
+    try:
+        if req.tipo == "google":
+            calendario.google_empezar()
+        elif req.tipo == "outlook":
+            calendario.outlook_empezar()
+        else:
+            raise HTTPException(400, "Tipo de calendario desconocido")
+    except RuntimeError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return calendarios(request)
+
+
+class _QuitarCal(BaseModel):
+    tipo: str
+    cuenta: str = Field(..., max_length=200)
+
+
+@router.post("/api/cacharro/calendarios/quitar")
+def quitar_calendario(req: _QuitarCal, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    from ultron.server import calendario
+
+    try:
+        calendario.quitar(req.tipo, req.cuenta)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return calendarios(request)

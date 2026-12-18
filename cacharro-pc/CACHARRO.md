@@ -47,6 +47,26 @@ Las cuentas se guardan solo en el PC, en `%USERPROFILE%\.openjarvis\cuentas-corr
 4. En **Autenticación**, activa **Permitir flujos de clientes públicos** y guarda.
 5. Pégalo en Cacharro › Ajustes › Correos › Añadir Outlook y pulsa «Iniciar sesión con Microsoft».
 
+## Calendario: Google y Outlook
+
+En **Ajustes › Calendario** conectas uno o varios calendarios de Google y de Outlook. Cacharro los ve todos juntos y puede **poner, cambiar, mover y borrar** eventos. Antes de tocar nada siempre te dice qué va a hacer y espera tu «sí».
+
+Prueba: «¿qué tengo mañana?», «ponme dentista el jueves a las 5», «mueve el dentista a las 6», «borra la reunión del viernes».
+
+**Outlook:** usa el mismo ID de aplicación de Microsoft que el correo. Pulsa «Conectar calendario de Outlook», abre microsoft.com/link, escribe el código y acepta.
+
+**Google Calendar:** Google no deja conectarlo con código, así que se autoriza en el navegador del PC. Necesitas, **una sola vez**, un ID de cliente de Google propio (gratis):
+
+1. Entra en [console.cloud.google.com](https://console.cloud.google.com), crea un proyecto (por ejemplo `Cacharro`).
+2. **APIs y servicios › Biblioteca**: busca **Google Calendar API** y pulsa Habilitar.
+3. **Pantalla de consentimiento de OAuth** (o «Google Auth Platform»): tipo **Externo**, pon tu correo y, en **Usuarios de prueba**, añade las cuentas de Google cuyo calendario quieras conectar.
+4. **Credenciales › Crear credenciales › ID de cliente de OAuth**, tipo **Aplicación de escritorio**. Copia el **ID de cliente** (termina en `.apps.googleusercontent.com`) y el **secreto del cliente**.
+5. Pégalos en Cacharro › Ajustes › Calendario y pulsa «Conectar Google Calendar». Se abre Google en el navegador del PC: elige la cuenta y acepta (Google avisa de que la app no está verificada: es la tuya, pulsa Continuar).
+
+Mientras el proyecto esté «en pruebas», Google puede pedir volver a conectar cada 7 días; para evitarlo, en la pantalla de consentimiento pulsa **Publicar la aplicación**.
+
+Si no conectas ninguno, Cacharro sigue pudiendo leer un Google Calendar con su dirección secreta iCal (`GOOGLE_CALENDAR_ICS`) y, para poner eventos, abre Google Calendar con el evento rellenado.
+
 ## Instalar (Windows 10/11)
 
 1. Instala **Python 3.13** desde https://www.python.org/downloads/ (marca *Add python.exe to PATH*).
@@ -85,7 +105,8 @@ Todo está en `%USERPROFILE%\.openjarvis\cloud-keys.env` (nunca se sube a GitHub
 | `ULTRON_VOICE` | otra voz, p. ej. `es-ES-ElviraNeural` o `es-MX-JorgeNeural` |
 | `ULTRON_FX` | efecto robótico: `0` limpio, `0.5` por defecto, `1` como Ultron |
 | `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | (antiguo) una Gmail; ahora las cuentas se guardan en `cuentas-correo.json` |
-| `OUTLOOK_CLIENT_ID` | ID de aplicación de Microsoft para las cuentas de Outlook |
+| `OUTLOOK_CLIENT_ID` | ID de aplicación de Microsoft para el correo y el calendario de Outlook |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | ID de cliente de Google para Google Calendar |
 
 Si no te entiende "cacharro", añade cómo lo escribe en `_ULTRON` de `src/ultron/ultron_desktop.py` (lo ves en `%USERPROFILE%\.openjarvis\desktop.log`, líneas `Burst:`).
 

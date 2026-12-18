@@ -247,6 +247,15 @@
                 </LinearLayout>
 
                 <LinearLayout style="@style/Card">
+                    <TextView style="@style/Section" android:text="Calendario (Google y Outlook)" />
+                    <LinearLayout android:id="@+id/calsList" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                    <Button android:id="@+id/calGoogle" style="@style/Btn" android:layout_width="match_parent" android:text="＋ Conectar Google Calendar (se abre en el PC)" />
+                    <Button android:id="@+id/calOutlook" style="@style/Btn" android:layout_width="match_parent" android:text="＋ Conectar calendario de Outlook" />
+                    <TextView android:id="@+id/calCode" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:textColor="@color/text" android:textIsSelectable="true" android:textSize="14sp" />
+                    <TextView style="@style/Label" android:text="El ID de Google se pone una vez en el PC. Cacharro pregunta antes de cambiar nada." />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Card">
                     <TextView style="@style/Section" android:text="Voz del PC" />
                     <Spinner android:id="@+id/voz" android:layout_width="match_parent" android:layout_height="wrap_content" />
                 </LinearLayout>

@@ -70,6 +70,11 @@ object Cacharro {
         request(ctx, "/api/cacharro/ajustes", cambios, 15000, "PUT")
     fun correos(ctx: Context) = request(ctx, "/api/cacharro/correos", null, 10000)
     fun anadirCorreo(ctx: Context, datos: JSONObject) = request(ctx, "/api/cacharro/correos", datos, 30000)
+    fun calendarios(ctx: Context) = request(ctx, "/api/cacharro/calendarios", null, 10000)
+    fun conectarCalendario(ctx: Context, tipo: String) =
+        request(ctx, "/api/cacharro/calendarios", JSONObject().put("tipo", tipo), 20000)
+    fun quitarCalendario(ctx: Context, tipo: String, cuenta: String) =
+        request(ctx, "/api/cacharro/calendarios/quitar", JSONObject().put("tipo", tipo).put("cuenta", cuenta), 10000)
     fun quitarCorreo(ctx: Context, correo: String) =
         request(ctx, "/api/cacharro/correos/quitar", JSONObject().put("correo", correo), 10000)
 
