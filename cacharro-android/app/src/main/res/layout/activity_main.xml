@@ -233,11 +233,17 @@
                 </LinearLayout>
 
                 <LinearLayout style="@style/Card">
-                    <TextView style="@style/Section" android:text="Gmail" />
-                    <TextView style="@style/Label" android:text="Tu Gmail" />
+                    <TextView style="@style/Section" android:text="Correos (Gmail y Outlook)" />
+                    <LinearLayout android:id="@+id/cuentasList" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                    <TextView style="@style/Label" android:text="Añadir Gmail" />
                     <EditText android:id="@+id/gmail" style="@style/Field" android:hint="tucorreo@gmail.com" android:inputType="textEmailAddress" />
-                    <TextView android:id="@+id/hintGmail" style="@style/Label" android:text="Contraseña de aplicación (myaccount.google.com/apppasswords)" />
-                    <EditText android:id="@+id/gmailPw" style="@style/Field" android:hint="16 letras" android:inputType="textPassword" />
+                    <EditText android:id="@+id/gmailPw" style="@style/Field" android:layout_marginTop="6dp" android:hint="contraseña de aplicación (16 letras)" android:inputType="textPassword" />
+                    <TextView style="@style/Label" android:text="Se crea en myaccount.google.com/apppasswords" />
+                    <Button android:id="@+id/addGmail" style="@style/Btn" android:layout_width="match_parent" android:text="＋ Añadir esta Gmail" />
+                    <TextView style="@style/Label" android:text="Añadir Outlook / Hotmail (se autoriza con un código de Microsoft)" />
+                    <Button android:id="@+id/addOutlook" style="@style/Btn" android:layout_width="match_parent" android:text="＋ Iniciar sesión con Microsoft" />
+                    <TextView android:id="@+id/msCode" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center" android:textColor="@color/text" android:textIsSelectable="true" android:textSize="14sp" />
+                    <TextView android:id="@+id/correoMsg" style="@style/Label" />
                 </LinearLayout>
 
                 <LinearLayout style="@style/Card">

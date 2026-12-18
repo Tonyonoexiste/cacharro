@@ -24,12 +24,28 @@ Sigue teniendo todo lo de OpenUltron: reconoce solo **tu voz** (di "aprende mi v
 
 **En el PC**, al arrancar se abre la ventana de Cacharro con solo la esfera: anillo de marcas, arcos que giran, una esfera de alambre en 3D y un núcleo que late. Late cuando habla, se acelera y cambia al color de acento cuando piensa, y debajo salen lo que has dicho y lo que contesta.
 - Clic en la esfera: te escucha sin decir «oye cacharro».
-- Lleva el ratón al borde izquierdo (o pulsa ☰) para ver las pestañas: **Esfera, Chat** (escribirle), **Color, Ajustes** (Gemini o NVIDIA y sus claves, Gmail, voz, Telegram) y **Móvil** (dirección y clave para la app).
+- Lleva el ratón al borde izquierdo (o pulsa ☰) para ver las pestañas: **Esfera, Chat** (escribirle), **Color, Ajustes** (Gemini o NVIDIA y sus claves, correos, voz, Telegram) y **Móvil** (dirección y clave para la app).
 - Además hay una bola flotante pequeña con la misma esfera, siempre encima de las ventanas (se oculta con clic derecho).
 
-**En el móvil**, la app abre directamente en la esfera (tócala para hablar) y arriba tiene las pestañas **Esfera, Chat, Color y Ajustes**. Desde Ajustes puedes cambiar la IA, las claves, el Gmail y la voz del PC.
+**En el móvil**, la app abre directamente en la esfera (tócala para hablar) y arriba tiene las pestañas **Esfera, Chat, Color y Ajustes**. Desde Ajustes puedes cambiar la IA, las claves, los correos y la voz del PC.
 
 El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia en todos.
+
+## Correos: varias Gmail y Outlook
+
+En **Ajustes › Correos** (en el PC o en el móvil) añades todas las cuentas que quieras. La primera es la principal (desde la que envía si no dices otra). Cacharro lee los no leídos de todas y prepara borradores; antes de enviar siempre te pregunta. Puedes decir «¿tengo correos nuevos en el Outlook?» o «envíalo desde mi otra Gmail».
+
+Las cuentas se guardan solo en el PC, en `%USERPROFILE%\.openjarvis\cuentas-correo.json` (nunca en GitHub).
+
+**Gmail:** con una contraseña de aplicación de Google ([myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), necesitas la verificación en dos pasos). Cacharro la comprueba antes de guardarla.
+
+**Outlook / Hotmail / Live:** Microsoft ya no deja entrar a programas con contraseña (desde septiembre de 2024), así que se inicia sesión con un código: pulsas «Iniciar sesión con Microsoft», Cacharro te enseña un código, abres microsoft.com/link, lo escribes y aceptas. Para eso hace falta, **una sola vez**, un «ID de aplicación» propio de Microsoft:
+
+1. Entra en [entra.microsoft.com](https://entra.microsoft.com) › Aplicaciones › **Registros de aplicaciones** › **Nuevo registro** (con una cuenta personal puede que Microsoft te pida crear antes una cuenta gratuita de Azure).
+2. Nombre: `Cacharro`. Tipos de cuenta: **solo cuentas personales de Microsoft** (o «cualquier directorio y cuentas personales»). Registrar.
+3. Copia el **Id. de aplicación (cliente)** (xxxxxxxx-xxxx-…).
+4. En **Autenticación**, activa **Permitir flujos de clientes públicos** y guarda.
+5. Pégalo en Cacharro › Ajustes › Correos › Añadir Outlook y pulsa «Iniciar sesión con Microsoft».
 
 ## Instalar (Windows 10/11)
 
@@ -68,7 +84,8 @@ Todo está en `%USERPROFILE%\.openjarvis\cloud-keys.env` (nunca se sube a GitHub
 | `ULTRON_DESKTOP_STT` | `small` para entender mejor (más lento) en lugar de `base` |
 | `ULTRON_VOICE` | otra voz, p. ej. `es-ES-ElviraNeural` o `es-MX-JorgeNeural` |
 | `ULTRON_FX` | efecto robótico: `0` limpio, `0.5` por defecto, `1` como Ultron |
-| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | Gmail (contraseña de aplicación de Google) |
+| `GMAIL_ADDRESS`, `GMAIL_APP_PASSWORD` | (antiguo) una Gmail; ahora las cuentas se guardan en `cuentas-correo.json` |
+| `OUTLOOK_CLIENT_ID` | ID de aplicación de Microsoft para las cuentas de Outlook |
 
 Si no te entiende "cacharro", añade cómo lo escribe en `_ULTRON` de `src/ultron/ultron_desktop.py` (lo ves en `%USERPROFILE%\.openjarvis\desktop.log`, líneas `Burst:`).
 

@@ -717,7 +717,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
                 {"title": n.get("title"), "source": n.get("source")}
                 for n in __import__("ddgs")
                 .DDGS()
-                .news("India top news today", max_results=4)
+                .news("noticias de hoy España", region="es-es", max_results=4)
             ],
         }
         for key, fn in parts.items():

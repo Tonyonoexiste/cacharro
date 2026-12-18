@@ -128,6 +128,8 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.provGemini).setOnClickListener { setProv("gemini") }
         findViewById<Button>(R.id.provNvidia).setOnClickListener { setProv("nvidia") }
         findViewById<Button>(R.id.saveServerBtn).setOnClickListener { saveAjustes() }
+        findViewById<Button>(R.id.addGmail).setOnClickListener { addGmail() }
+        findViewById<Button>(R.id.addOutlook).setOnClickListener { addOutlook() }
 
         applyColors(Cacharro.color(this), Cacharro.acento(this))
         if (Cacharro.listenEnabled(this) && Cacharro.status == "apagado") startListening()
@@ -312,8 +314,7 @@ class MainActivity : Activity() {
         val claves = d.optJSONObject("claves")
         findViewById<TextView>(R.id.hintGemini).text = "Clave de Gemini " + (claves?.optString("gemini")?.takeIf { it.isNotEmpty() }?.let { "(guardada $it)" } ?: "(sin clave)")
         findViewById<TextView>(R.id.hintNvidia).text = "Clave de NVIDIA " + (claves?.optString("nvidia")?.takeIf { it.isNotEmpty() }?.let { "(guardada $it)" } ?: "(sin clave)")
-        findViewById<EditText>(R.id.gmail).setText(d.optString("gmail"))
-        findViewById<TextView>(R.id.hintGmail).text = "Contraseña de aplicación" + if (d.optBoolean("gmail_clave")) " (guardada)" else " (myaccount.google.com/apppasswords)"
+        d.optJSONArray("cuentas")?.let { pintaCuentas(it) }
         val v = d.optJSONObject("voces")
         if (v != null) {
             voces = v.keys().asSequence().toList()
@@ -329,8 +330,6 @@ class MainActivity : Activity() {
             .put("proveedor", prov)
             .put("clave_gemini", findViewById<EditText>(R.id.kGemini).text.toString())
             .put("clave_nvidia", findViewById<EditText>(R.id.kNvidia).text.toString())
-            .put("gmail", findViewById<EditText>(R.id.gmail).text.toString())
-            .put("gmail_clave", findViewById<EditText>(R.id.gmailPw).text.toString())
         val sp = findViewById<Spinner>(R.id.voz)
         if (voces.isNotEmpty()) body.put("voz", voces[sp.selectedItemPosition.coerceIn(0, voces.size - 1)])
         ajustesMsg("Guardando…")
@@ -338,10 +337,89 @@ class MainActivity : Activity() {
             try {
                 val d = Cacharro.guardarAjustes(this, body)
                 runOnUiThread {
-                    listOf(R.id.kGemini, R.id.kNvidia, R.id.gmailPw).forEach { findViewById<EditText>(it).setText("") }
+                    listOf(R.id.kGemini, R.id.kNvidia).forEach { findViewById<EditText>(it).setText("") }
                     fillAjustes(d); ajustesMsg("✅ Guardado en el PC")
                 }
             } catch (e: Exception) { runOnUiThread { ajustesMsg("❌ ${e.message}") } }
+        }
+    }
+
+    // ---------- correos ----------
+    private fun correoMsg(t: String) { findViewById<TextView>(R.id.correoMsg).text = t }
+
+    private fun pintaCuentas(cs: org.json.JSONArray) {
+        val list = findViewById<android.widget.LinearLayout>(R.id.cuentasList)
+        list.removeAllViews()
+        if (cs.length() == 0) list.addView(TextView(this).apply { text = "Todavía no hay ningún correo."; setTextColor(getColor(R.color.dim)) })
+        for (i in 0 until cs.length()) {
+            val c = cs.getJSONObject(i)
+            val correo = c.optString("correo")
+            val outlook = c.optString("tipo") == "outlook"
+            val row = android.widget.LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(this).apply {
+                text = (if (outlook) "📨 " else "✉️ ") + correo + "\n" + (if (outlook) "Outlook" else "Gmail") + if (i == 0) " · principal" else ""
+                setTextColor(getColor(R.color.text)); textSize = 14f
+            }, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+            row.addView(Button(this, null, 0, R.style.Btn).apply {
+                text = "Quitar"
+                setOnClickListener {
+                    android.app.AlertDialog.Builder(this@MainActivity)
+                        .setMessage("¿Quitar $correo de Cacharro?")
+                        .setPositiveButton("Quitar") { _, _ -> quitarCorreo(correo) }
+                        .setNegativeButton("Cancelar", null).show()
+                }
+            })
+            list.addView(row)
+        }
+    }
+
+    private fun quitarCorreo(correo: String) = thread {
+        try { val d = Cacharro.quitarCorreo(this, correo); runOnUiThread { pintaCuentas(d.getJSONArray("cuentas")); correoMsg("Cuenta quitada") } }
+        catch (e: Exception) { runOnUiThread { correoMsg("❌ ${e.message}") } }
+    }
+
+    private fun addGmail() {
+        val g = findViewById<EditText>(R.id.gmail); val pw = findViewById<EditText>(R.id.gmailPw)
+        val body = JSONObject().put("tipo", "gmail").put("correo", g.text.toString()).put("clave", pw.text.toString())
+        correoMsg("Comprobando con Google…")
+        thread {
+            try {
+                val d = Cacharro.anadirCorreo(this, body)
+                runOnUiThread { g.setText(""); pw.setText(""); pintaCuentas(d.getJSONArray("cuentas")); correoMsg("✅ Cuenta añadida") }
+            } catch (e: Exception) { runOnUiThread { correoMsg("❌ ${e.message}") } }
+        }
+    }
+
+    private fun addOutlook() {
+        correoMsg("Pidiendo un código a Microsoft…")
+        thread {
+            try {
+                var d = Cacharro.anadirCorreo(this, JSONObject().put("tipo", "outlook"))
+                runOnUiThread { correoMsg(""); pintaMs(d.getJSONObject("outlook")) }
+                while (d.getJSONObject("outlook").optString("estado") == "esperando" && !isDestroyed) {
+                    Thread.sleep(3000)
+                    d = Cacharro.correos(this)
+                    val o = d.getJSONObject("outlook")
+                    runOnUiThread { pintaMs(o); if (o.optString("estado") != "esperando") pintaCuentas(d.getJSONArray("cuentas")) }
+                }
+            } catch (e: Exception) { runOnUiThread { correoMsg("❌ ${e.message}") } }
+        }
+    }
+
+    private fun pintaMs(o: JSONObject) {
+        val t = findViewById<TextView>(R.id.msCode)
+        when (o.optString("estado")) {
+            "esperando" -> {
+                val sp = android.text.SpannableStringBuilder("Abre ${o.optString("web")}, escribe este código y acepta:\n")
+                val st = sp.length
+                sp.append(o.optString("codigo"))
+                sp.setSpan(android.text.style.RelativeSizeSpan(1.8f), st, sp.length, 0)
+                sp.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(Cacharro.color(this))), st, sp.length, 0)
+                t.text = sp
+                t.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(o.optString("web")))) }
+            }
+            "hecho" -> t.text = "✅ Añadida ${o.optString("correo")}"
+            "error" -> t.text = "❌ ${o.optString("mensaje")}"
         }
     }
 

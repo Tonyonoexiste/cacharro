@@ -9,18 +9,13 @@ it. Credentials come from GMAIL_ADDRESS / GMAIL_APP_PASSWORD (loaded from
 
 from __future__ import annotations
 
-import email
-import imaplib
 import json
 import logging
 import os
 import re
-import smtplib
 import sys
 import time
 from datetime import datetime
-from email.header import decode_header, make_header
-from email.message import EmailMessage
 from email.utils import parseaddr
 from typing import Any
 
@@ -135,14 +130,21 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "check_email",
-            "description": "List the user's latest unread Gmail messages (sender, subject, date, preview).",
+            "description": (
+                "List the user's latest unread emails (sender, subject, date, preview) from all "
+                "their mail accounts (Gmail and Outlook), grouped by account."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "limit": {
                         "type": "integer",
-                        "description": "How many (1-10), default 5",
-                    }
+                        "description": "How many per account (1-10), default 5",
+                    },
+                    "account": {
+                        "type": "string",
+                        "description": "Only this account's address, if the user named one; omit for all",
+                    },
                 },
             },
         },
@@ -207,6 +209,10 @@ TOOLS = [
                     "to": {"type": "string"},
                     "subject": {"type": "string"},
                     "body": {"type": "string"},
+                    "from_account": {
+                        "type": "string",
+                        "description": "Which of the user's accounts sends it, only if the user said; omit for the main one",
+                    },
                 },
                 "required": ["to", "subject", "body"],
             },
@@ -219,60 +225,23 @@ TOOLS = [
 
 
 def _creds() -> tuple[str, str]:
-    addr = os.environ.get("GMAIL_ADDRESS", "").strip()
-    pw = os.environ.get("GMAIL_APP_PASSWORD", "").replace(" ", "").strip()
-    if not addr or not pw:
-        raise RuntimeError(
-            "Gmail is not set up: add GMAIL_ADDRESS and GMAIL_APP_PASSWORD to cloud-keys.env"
-        )
-    return addr, pw
+    """The user's main mail address (first account). Kept for older callers."""
+    from ultron.server import correo
+
+    return correo.principal(), ""
 
 
-def _text(header: str | None) -> str:
-    return str(make_header(decode_header(header or ""))).strip()
+def check_email(limit: int = 5, account: str | None = None) -> dict[str, Any]:
+    """Latest unread inbox messages of every account (Gmail and Outlook). Read-only."""
+    from ultron.server import correo
+
+    return correo.revisar(limit, account)
 
 
-def _preview(msg: email.message.Message, limit: int = 300) -> str:
-    for part in msg.walk() if msg.is_multipart() else [msg]:
-        if part.get_content_type() == "text/plain" and not part.get_filename():
-            raw = part.get_payload(decode=True) or b""
-            body = raw.decode(part.get_content_charset() or "utf-8", "replace")
-            return re.sub(r"\s+", " ", body).strip()[:limit]
-    return ""
+def send_email(to: str, subject: str, body: str, desde: str | None = None) -> str:
+    from ultron.server import correo
 
-
-def check_email(limit: int = 5) -> dict[str, Any]:
-    """Latest unread inbox messages. Read-only: nothing is marked as read."""
-    addr, pw = _creds()
-    limit = max(1, min(int(limit or 5), 10))
-    with imaplib.IMAP4_SSL("imap.gmail.com", timeout=20) as imap:
-        imap.login(addr, pw)
-        imap.select("INBOX", readonly=True)
-        _, data = imap.search(None, "UNSEEN")
-        ids = data[0].split()
-        out = []
-        for mid in reversed(ids[-limit:]):
-            _, parts = imap.fetch(mid, "(BODY.PEEK[])")
-            msg = email.message_from_bytes(parts[0][1])
-            out.append(
-                {
-                    "from": _text(msg.get("From")),
-                    "subject": _text(msg.get("Subject")) or "(no subject)",
-                    "date": msg.get("Date", ""),
-                    "preview": _preview(msg),
-                }
-            )
-    return {"unread_total": len(ids), "messages": out}
-
-
-def send_email(to: str, subject: str, body: str) -> None:
-    addr, pw = _creds()
-    msg = EmailMessage()
-    msg["From"], msg["To"], msg["Subject"] = addr, to, subject
-    msg.set_content(body)
-    with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=30) as smtp:
-        smtp.login(addr, pw)
-        smtp.send_message(msg)
+    return correo.enviar(to, subject, body, desde)
 
 
 # -- live data -------------------------------------------------------------------
@@ -400,7 +369,7 @@ _GUARD_INTRO = (
     "Eres Cacharro, el asistente personal del usuario (como Jarvis). Responde SIEMPRE en español de "
     "España, aunque las herramientas devuelvan texto en inglés. Hablas en voz alta: una a tres frases "
     "cortas, sin listas ni markdown. Si te llaman Ultron, eres Cacharro. "
-    "You have tools for live data (get_weather, web_search), Gmail (check_email, draft_email) and "
+    "You have tools for live data (get_weather, web_search), email in Gmail and Outlook (check_email, draft_email) and "
     "the user's PC app usage (app_usage), and PC control (open_app, open_website, system_status, close_app, "
     "clean_temp_files, startup_apps, set_startup_app), and Ultron's own separate browser (browser_open, "
     "browser_read, browser_click, browser_type, browser_key, browser_devtools), only when the user asks for "
@@ -754,7 +723,8 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
             )
         if name == "check_email":
             return untrusted.format(
-                "the user's inbox", json.dumps(check_email(args.get("limit", 5)))
+                "the user's inbox",
+                json.dumps(check_email(args.get("limit", 5), args.get("account")), ensure_ascii=False),
             )
         if name == "draft_email":
             raw_to = str(args.get("to", "")).strip()
@@ -783,8 +753,15 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                     "No real email address was given (placeholder or missing). Do not guess: "
                     "ask the user who it should go to, or use 'me' if they mean themself."
                 )
+            desde = str(args.get("from_account") or "").strip() or None
+            if desde:
+                from ultron.server import correo
+
+                if desde.lower() not in {d.lower() for d in correo.direcciones()}:
+                    return "That is not one of the user's accounts. Ask which of their accounts to send from."
             _DRAFTS[conv] = {
                 "ts": time.time(),
+                "desde": desde,
                 "to": to,
                 "subject": str(args.get("subject", "")).strip(),
                 "body": str(args.get("body", "")).strip(),
@@ -868,11 +845,13 @@ def _bare_call(content: str) -> list[dict[str, Any]]:
 
 
 def _who(addr: str) -> str:
-    return (
-        "you"
-        if addr.lower() == os.environ.get("GMAIL_ADDRESS", "").strip().lower()
-        else addr
-    )
+    try:
+        from ultron.server import correo
+
+        mine = {d.lower() for d in correo.direcciones()}
+    except Exception:
+        mine = set()
+    return "you" if addr.lower() in mine else addr
 
 
 def _announce(d: dict[str, Any]) -> str:
@@ -903,7 +882,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             return "Okay, cancelled."
     elif _YES.match(last):
         try:
-            send_email(draft["to"], draft["subject"], draft["body"])
+            send_email(draft["to"], draft["subject"], draft["body"], draft.get("desde"))
             log_action(
                 conv,
                 "approved:send_email",

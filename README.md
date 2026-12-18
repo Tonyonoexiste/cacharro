@@ -9,7 +9,7 @@ Hay dos versiones del servidor para el PC. Las dos funcionan con la misma **app 
 | Base | [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) adaptado a Cacharro | escrita desde cero |
 | Oído | Whisper (entiende mucho mejor) + reconoce solo tu voz | Vosk (muy ligero) |
 | Voz | neuronal española (Edge) | voz de Windows |
-| Extras | modo piloto (maneja el PC), lee tu pantalla, órdenes instantáneas, Telegram | panel web, varias cuentas de Gmail, webhooks y MCP |
+| Extras | varias cuentas de Gmail y Outlook, modo piloto (maneja el PC), lee tu pantalla, órdenes instantáneas, Telegram | panel web, varias cuentas de Gmail, webhooks y MCP |
 | Pide | Python 3.11–3.13, ~2 GB, un PC normal | Python, ~200 MB, vale cualquier portátil viejo |
 | Instalar | `cacharro-pc/instalar_cacharro.bat` | `cacharro-ligero/instalar_portatil.bat` |
 

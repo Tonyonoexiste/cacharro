@@ -8,6 +8,9 @@ POST /api/cacharro/escuchar    ask the PC to listen now (no wake word)
 GET  /api/cacharro/ajustes     settings, secrets masked
 PUT  /api/cacharro/ajustes     change settings (AI provider and key, Gmail, colour, voice)
 GET  /api/cacharro/desktop     what the tray app applies (colour, voice, listen request)
+GET  /api/cacharro/correos     mail accounts (Gmail and Outlook) and the Outlook sign-in state
+POST /api/cacharro/correos     add one: {"tipo":"gmail","correo","clave"} or {"tipo":"outlook"}
+POST /api/cacharro/correos/quitar {"correo"}  remove one
 
 From another device every request needs the phone key (X-Cacharro-Token or
 X-Ultron-Phone): phone_link.guard_middleware checks it, looking at the
@@ -281,8 +284,8 @@ def ajustes(request: Request) -> dict[str, Any]:
         "voces": VOCES,
         "proveedor": prov if prov in PROVEEDORES else "gemini",
         "claves": {p: _hint(_value(v)) for p, v in PROVEEDORES.items()},
-        "gmail": _value("GMAIL_ADDRESS"),
-        "gmail_clave": bool(_value("GMAIL_APP_PASSWORD")),
+        "cuentas": _cuentas(),
+        "outlook_id": bool(_value("OUTLOOK_CLIENT_ID")),
         "telegram": _hint(_value("TELEGRAM_BOT_TOKEN")),
         "local": _is_local(request),
     }
@@ -300,6 +303,7 @@ class _Ajustes(BaseModel):
     gmail: str | None = Field(None, max_length=200)
     gmail_clave: str | None = Field(None, max_length=100)
     telegram: str | None = Field(None, max_length=200)
+    outlook_id: str | None = Field(None, max_length=80)
     color: str | None = None
     acento: str | None = None
     voz: str | None = None
@@ -325,6 +329,10 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         keys["GMAIL_ADDRESS"] = g
     if req.gmail_clave and req.gmail_clave.strip():
         keys["GMAIL_APP_PASSWORD"] = req.gmail_clave.replace(" ", "").strip()
+    if req.outlook_id and req.outlook_id.strip():
+        if not re.fullmatch(r"[0-9a-fA-F-]{36}", req.outlook_id.strip()):
+            raise HTTPException(400, "El ID de aplicación de Microsoft tiene 36 caracteres (xxxxxxxx-xxxx-…)")
+        keys["OUTLOOK_CLIENT_ID"] = req.outlook_id.strip()
     if req.telegram and req.telegram.strip():
         keys["TELEGRAM_BOT_TOKEN"] = req.telegram.strip()
     if keys:
@@ -344,3 +352,64 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         lk["fx"] = round(req.fx, 2)
     _save_look(lk)
     return ajustes(request)
+
+
+# -- mail accounts --------------------------------------------------------------------------
+
+
+def _cuentas() -> list[dict[str, str]]:
+    from ultron.server import correo
+
+    return correo.listar()
+
+
+@router.get("/api/cacharro/correos")
+def correos(request: Request) -> dict[str, Any]:
+    _guard(request)
+    from ultron.server import correo
+
+    return {
+        "cuentas": correo.listar(),
+        "outlook_id": bool(_value("OUTLOOK_CLIENT_ID")),
+        "outlook": correo.outlook_estado(),
+    }
+
+
+class _Cuenta(BaseModel):
+    tipo: str = "gmail"
+    correo: str | None = Field(None, max_length=200)
+    clave: str | None = Field(None, max_length=100)
+
+
+@router.post("/api/cacharro/correos")
+def anadir_correo(req: _Cuenta, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    from ultron.server import correo
+
+    try:
+        if req.tipo == "outlook":
+            os.environ.setdefault("OUTLOOK_CLIENT_ID", _value("OUTLOOK_CLIENT_ID"))
+            correo.outlook_empezar()
+        elif req.tipo == "gmail":
+            correo.anadir_gmail(req.correo or "", req.clave or "")
+        else:
+            raise HTTPException(400, "Tipo de correo desconocido")
+    except (ValueError, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from None
+    return correos(request)
+
+
+class _Quitar(BaseModel):
+    correo: str = Field(..., max_length=200)
+
+
+@router.post("/api/cacharro/correos/quitar")
+def quitar_correo(req: _Quitar, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    from ultron.server import correo
+
+    try:
+        correo.quitar(req.correo)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from None
+    return correos(request)

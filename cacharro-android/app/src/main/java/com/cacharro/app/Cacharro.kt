@@ -68,6 +68,10 @@ object Cacharro {
     fun ajustes(ctx: Context) = request(ctx, "/api/cacharro/ajustes", null, 10000)
     fun guardarAjustes(ctx: Context, cambios: JSONObject) =
         request(ctx, "/api/cacharro/ajustes", cambios, 15000, "PUT")
+    fun correos(ctx: Context) = request(ctx, "/api/cacharro/correos", null, 10000)
+    fun anadirCorreo(ctx: Context, datos: JSONObject) = request(ctx, "/api/cacharro/correos", datos, 30000)
+    fun quitarCorreo(ctx: Context, correo: String) =
+        request(ctx, "/api/cacharro/correos/quitar", JSONObject().put("correo", correo), 10000)
 
     fun ask(ctx: Context, text: String): String = try {
         request(ctx, "/api/chat", JSONObject().put("text", text), 90000).optString("reply", "Hecho.")
