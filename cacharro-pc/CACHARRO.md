@@ -11,7 +11,7 @@ Basado en [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) (licencia
 | Palabra de activación | "Ultron" | **"oye cacharro"**, "hey cacharro", "cacharro" |
 | Idioma | inglés | **español** (Whisper multilingüe, respuestas en español) |
 | Voz | inglesa con efecto metálico | **es-ES-AlvaroNeural** con un toque robótico suave |
-| Cerebro | OmniRoute / NVIDIA / Ollama | **Google Gemini** con tu API key (`gemini-flash-latest`) |
+| Cerebro | OmniRoute / NVIDIA / Ollama | **Google Gemini** con tu API key (`gemini-flash-lite-latest`, sin «pensar»: responde en ~1 s; si está ocupado, `gemini-3.5-flash-lite`) |
 | Órdenes instantáneas | en inglés | también **en español**: hora, fecha, volumen, música, brillo, bloquear, abrir apps |
 | Móvil | app Tauri por Tailscale | también la **app Android de Cacharro** (`../descargas/Cacharro.apk`) |
 | Siempre encendido | a mano | **instalador** que lo arranca con Windows y no deja dormir el portátil |
@@ -97,7 +97,7 @@ Todo está en `%USERPROFILE%\.openjarvis\cloud-keys.env` (nunca se sube a GitHub
 |---|---|
 | `GEMINI_API_KEY` | tu clave de Gemini |
 | `ULTRON_PROVIDER` | `gemini` (por defecto) o `nvidia` (con `NVIDIA_API_KEY`, gratis en build.nvidia.com) |
-| `ULTRON_BRAIN_MODEL` | otro modelo de Gemini (por defecto `gemini-flash-latest`) |
+| `ULTRON_BRAIN_MODEL` | otro modelo de Gemini (por defecto `gemini-flash-lite-latest`; `ULTRON_BRAIN_BACKUP` = el de reserva) |
 | `ULTRON_API_PORT` | puerto (8765, el que usa la app Android) |
 | `CACHARRO_REMOTO` | `0` para que solo funcione en este PC, sin móvil |
 | `CACHARRO_HUD` | `1` para abrir la ventana con el orbe (necesita Node.js 22) |

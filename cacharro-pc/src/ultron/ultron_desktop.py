@@ -64,7 +64,7 @@ _DEFAULTS = {
     "voice": "",  # "" = Ultron voice
     "wake_threshold": 0.5,
     "follow_up_s": 8,
-    "pause_s": 1.1,
+    "pause_s": 0.9,  # Cacharro: silence that ends a request (was 1.1 s)
 }
 _HALLUCINATION = re.compile(
     r"^\W*(thank you|thanks for watching|you|bye|\.+|okay|gracias|gracias por ver( el v[ií]deo)?|adi[oó]s|subt[ií]tulos.*|amara\.org.*|m[uú]sica)\W*$",
@@ -76,15 +76,39 @@ _STOP = re.compile(
 )
 # ponytail: speech-to-text spellings of "Ultron"; add more here if it misses you.
 # Cacharro: cómo lo escribe Whisper cuando oye "cacharro" (añade aquí si no te entiende).
-_ULTRON = r"(cacharro|cacharros|cacharo|cacharrito|kacharro|catcharro|gacharro|cachorro|cacharra|ca charro|caja rro|ultron)"
+_ULTRON = r"(cacharro|cacharros|cacharo|cacharrito|kacharro|catcharro|gacharro|cachorro|cacharra|ca charro|caja rro|casarro|cajarro|kasarro|cachaarro|ultron)"
 _WAKE_PREFIX = re.compile(
-    r"^\W*(hey|hei|hi|he|ey|eh|oye|hoy|oiga|hola|okay|ok|vale)?\W*" + _ULTRON + r"\b\W*", re.I
+    r"^\W*(hey|hei|hi|he|ey|eh|ei|ay|y|oye|hoy|oiga|hola|okay|ok|vale)?\W*" + _ULTRON + r"\b\W*", re.I
 )
 _WAKE_ANY = re.compile(
     r"\b" + _ULTRON + r"\b", re.I
 )  # detection: "Ultron" anywhere in the burst
 _STT_HINTS = "Oye Cacharro. Gmail, correo, Telegram, calendario, recordatorio, YouTube, Chrome, Spotify, WhatsApp, volumen."
 LANG = os.environ.get("CACHARRO_LANG", "es")
+
+
+def _ding() -> None:
+    """Cacharro: a short soft two-note beep when it hears its name (so you know it listens)."""
+    if os.environ.get("CACHARRO_PITIDO", "1") != "1":
+        return
+    try:
+        import wave
+        import winsound
+
+        f = HOME_DIR / "escucho.wav"
+        if not f.exists():
+            sr = 22050
+            t = np.arange(int(sr * 0.07)) / sr
+            env = np.minimum(1, np.minimum(t, t[::-1]) / 0.01)
+            tone = np.concatenate([np.sin(2 * np.pi * 880 * t) * env, np.sin(2 * np.pi * 1320 * t) * env])
+            with wave.open(str(f), "wb") as w:
+                w.setnchannels(1)
+                w.setsampwidth(2)
+                w.setframerate(sr)
+                w.writeframes((tone * 0.25 * 32767).astype("<i2").tobytes())
+        winsound.PlaySound(str(f), winsound.SND_FILENAME | winsound.SND_ASYNC | winsound.SND_NODEFAULT)
+    except Exception:
+        log.debug("ding failed", exc_info=True)
 _VIRTUAL = re.compile(
     r"virtual|oculus|vad|stereo mix|sound mapper|hands-free|cable|voicemeeter", re.I
 )
@@ -98,6 +122,8 @@ def load_settings() -> dict:
         s = {**_DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
         if s["voice"] == "en-GB-RyanNeural":  # the old Ultron voice -> Ultron's
             s["voice"] = ""
+        if s.get("pause_s") == 1.1:  # Cacharro: the old default -> the snappier one
+            s["pause_s"] = 0.9
         return s
     except (OSError, ValueError):
         return dict(_DEFAULTS)
@@ -686,10 +712,15 @@ class Ears:
                 frames = [*pre, *frames]
                 pre.clear()
                 heard = self.burst_text(wake, audio)
-                if _WAKE_ANY.search(heard) and voice_id.is_owner(audio):
+                m = _WAKE_ANY.search(heard)
+                if m and voice_id.is_owner(audio):
                     mouth.stop()
                     self.app.set_state("hearing")
-                    self._hear(stream, stt, frames, noise, wake_word=True)
+                    _ding()
+                    # Cacharro: just "Cacharro…" (a pause before the request): wait for it
+                    # instead of stopping at the first silence and asking "¿Sí? Dime".
+                    said_more = bool(re.search(r"\w{2,}", heard[m.end():]))
+                    self._hear(stream, stt, frames, noise, wake_word=True, voiced=said_more)
                 elif (
                     mouth.speaking
                     and is_barge_in(
@@ -709,10 +740,10 @@ class Ears:
                     "speaking" if mouth.speaking else "follow" if follow else "idle"
                 )
 
-    def _hear(self, stream, stt, frames, noise, wake_word: bool) -> None:
+    def _hear(self, stream, stt, frames, noise, wake_word: bool, voiced: bool | None = None) -> None:
         s = self.app.s
         start = last_voice = time.time()
-        voiced = bool(frames)
+        voiced = bool(frames) if voiced is None else voiced
         while time.time() - start < 20:
             chunk = stream.read(CHUNK)[0][:, 0]
             frames.append(chunk)
@@ -722,7 +753,7 @@ class Ears:
                 last_voice, voiced = time.time(), True
             if voiced and time.time() - last_voice > s["pause_s"]:
                 break
-            if not voiced and time.time() - start > 5:
+            if not voiced and time.time() - start > 6:
                 self.app.set_state("idle")
                 if wake_word:
                     self.app.mouth.say("¿Sí? Dime.")

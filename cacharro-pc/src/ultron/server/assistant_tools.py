@@ -421,7 +421,7 @@ def _calendar() -> Any:
     url = os.environ.get("GOOGLE_CALENDAR_ICS", "").strip()
     if not url.startswith("https://"):
         raise RuntimeError(
-            "Calendar isn't connected yet: add GOOGLE_CALENDAR_ICS (the secret iCal address) to cloud-keys.env"
+            "No hay ningún calendario conectado. Dile al usuario que lo conecte en Cacharro › Ajustes › Calendario (Google o Outlook)."
         )
     if time.time() - _CAL_CACHE["at"] > 300:
         r = httpx.get(url, timeout=20, follow_redirects=True)
@@ -644,7 +644,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         fact = re.sub(r"\s+", " ", str(args.get("fact", ""))).strip()[:300]
         if not _asked(
             said,
-            r"\b(remember|don'?t forget|note (that|down)|keep in mind|yaad rakh|save (this|that))\b",
+            r"\b(remember|don'?t forget|note (that|down)|keep in mind|yaad rakh|save (this|that)|"
+            r"recuerda|acu[eé]rdate|no (te )?olvides|apunta|anota|guarda (esto|eso|que)|ten en cuenta)\b",
         ):
             return "Only save memories when the user explicitly asks you to remember something."
         if not fact:
@@ -663,7 +664,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "forget":
         words = str(args.get("fact", "")).strip()
-        if not words or not _asked(said, r"\b(forget|delete|remove|erase|bhool)\b"):
+        if not words or not _asked(said, r"\b(forget|delete|remove|erase|bhool|olvida|olv[ií]date|borra|elimina|quita)\b"):
             return "Only forget things when the user asks."
         with _lock, db() as con:
             n = con.execute(
@@ -677,7 +678,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "set_reminder":
         text = str(args.get("text", "")).strip()[:200]
         if not _asked(
-            said, r"\b(remind|reminder|alarm|wake me|alert me|yaad dila|notify me)\b"
+            said,
+            r"\b(remind|reminder|alarm|wake me|alert me|yaad dila|notify me|"
+            r"recu[eé]rdame|recordatorio|av[ií]same|alarma|despi[eé]rtame|despertador|"
+            r"pon(me)? un aviso)\b",
         ):
             return "Only set reminders the user asked for."
         when = _parse_when(args.get("at"), args.get("in_minutes"))
@@ -830,7 +834,8 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     if name == "read_screen":
         if not _asked(
             said,
-            r"\b(screen|display|monitor|window|looking at|on my (pc|laptop|computer)|dekh|see this|what('s| is) this)\b",
+            r"\b(screen|display|monitor|window|looking at|on my (pc|laptop|computer)|dekh|see this|what('s| is) this|"
+            r"pantalla|ventana|mira esto|estoy viendo|qu[eé] (es|hay|pone) (esto|aqu[ií]|ah[ií]))\b",
         ):
             return "Only look at the screen when the user asks about their screen."
         # The local model's answer goes straight to the user; the cloud model never sees it.
@@ -928,7 +933,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         return f"Opened {p.name}."
 
     if name == "read_clipboard":
-        if not _asked(said, r"\b(clipboard|copied|copy|paste)\b"):
+        if not _asked(said, r"\b(clipboard|copied|copy|paste|portapapeles|copiad[oa]|copi[eé]|pega(do)?)\b"):
             return "Only read the clipboard when the user asks about what they copied."
         text = _clipboard()[:4000]
         return _untrusted("the clipboard", text or "(the clipboard has no text)")

@@ -43,7 +43,9 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
     "gemini": (
         "https://generativelanguage.googleapis.com/v1beta/openai",
         "GEMINI_API_KEY",
-        "gemini-flash-latest",  # Cacharro: alias que sigue al último Flash
+        # Cacharro: Flash-Lite sin "pensar" responde en <1 s y usa bien las herramientas;
+        # gemini-flash-latest tardaba 30-60 s (piensa mucho) o daba 503 por saturación.
+        "gemini-flash-lite-latest",
     ),
     "claude": ("https://api.anthropic.com/v1", "ANTHROPIC_API_KEY", "claude-haiku-5-5"),
     "glm": ("https://api.z.ai/api/paas/v4", "ZAI_API_KEY", "glm-5.3-flash"),
@@ -60,6 +62,21 @@ PROVIDERS = {  # name: (OpenAI-compatible base URL, key name, default model)
     ),
     "custom": ("", "ULTRON_API_KEY", ""),  # any other: set ULTRON_API_BASE too
 }
+
+
+# Cacharro: if the provider's model is busy (503/429) or slow, one retry on this one.
+BACKUP_MODEL = {"gemini": "gemini-3.5-flash-lite"}
+# Providers that accept reasoning_effort "none" (no thinking = fast replies).
+_NO_THINK = {"gemini"}
+
+
+def _provider() -> str:
+    return os.environ.get("ULTRON_PROVIDER", "gemini").strip().lower()
+
+
+def _backup(model_id: str) -> str | None:
+    b = os.environ.get("ULTRON_BRAIN_BACKUP") or BACKUP_MODEL.get(_provider())
+    return b if b and b != model_id else None
 
 
 def _endpoint(model: str) -> tuple[str, dict[str, str], str]:
@@ -545,22 +562,25 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     """One non-streamed completion: cloud combo first, local model as backup."""
     url, headers, model = _endpoint(CLOUD_MODEL)
     body: dict[str, Any] = {"model": model, "messages": messages, "max_tokens": 700}
-    if not headers:  # OmniRoute; providers differ on reasoning_effort, so only there
+    if not headers or _provider() in _NO_THINK:  # providers differ on reasoning_effort
         body["reasoning_effort"] = "none"
     if tools:
         body["tools"] = _tools()
-    try:
-        t = time.time()
-        r = httpx.post(url, json=body, headers=headers, timeout=60)
-        r.raise_for_status()
-        data = r.json()
-        _BRAIN.update(model=data.get("model", ""), ms=int((time.time() - t) * 1000))
-        return data["choices"][0]["message"]
-    except Exception as exc:
-        logger.warning(
-            "Cloud brain failed (%s); using local %s without tools", exc, LOCAL_MODEL
-        )
-        return _local(messages)
+    for attempt in (model, _backup(model)):
+        if not attempt:
+            continue
+        body["model"] = attempt
+        try:
+            t = time.time()
+            r = httpx.post(url, json=body, headers=headers, timeout=httpx.Timeout(30, read=20))
+            r.raise_for_status()
+            data = r.json()
+            _BRAIN.update(model=data.get("model", ""), ms=int((time.time() - t) * 1000))
+            return data["choices"][0]["message"]
+        except Exception as exc:
+            logger.warning("Brain %s failed (%s)", attempt, exc)
+    logger.warning("Cloud brain failed; using local %s without tools", LOCAL_MODEL)
+    return _local(messages)
 
 
 def _chat_stream(  # -> Generator[str, None, dict]
@@ -583,8 +603,9 @@ def _chat_stream(  # -> Generator[str, None, dict]
         "stream": True,
         "tools": _tools(own_browser),
     }
-    if headers:  # a provider directly: some reject reasoning_effort
+    if headers and _provider() not in _NO_THINK:  # a provider directly: some reject reasoning_effort
         body.pop("reasoning_effort")
+    if headers:
         if "api.openai.com" in url:  # OpenAI's GPT-6 models refuse a temperature
             body.pop("temperature")
     content, calls, t = "", {}, time.time()
@@ -632,12 +653,18 @@ def _chat_stream(  # -> Generator[str, None, dict]
                         slot["function"]["name"] or fn.get("name") or ""
                     )
                     slot["function"]["arguments"] += fn.get("arguments") or ""
+                    if tc.get("extra_content"):  # Gemini's thought_signature: must go back with the result
+                        slot["extra_content"] = tc["extra_content"]
     except Exception as exc:
         if content or calls:
             raise
-        if model != CLOUD_MODEL:
+        is_backup = model == (os.environ.get("ULTRON_BRAIN_BACKUP") or BACKUP_MODEL.get(_provider()))
+        if model != CLOUD_MODEL and not is_backup:
             logger.warning("Brain %s failed (%s); using %s", model, exc, CLOUD_MODEL)
             return (yield from _chat_stream(messages, own_browser, CLOUD_MODEL, effort))
+        if headers and not is_backup and (backup := _backup(model_id)):  # busy/slow: one retry on the backup model
+            logger.warning("Brain %s failed (%s); retrying on %s", model_id, exc, backup)
+            return (yield from _chat_stream(messages, own_browser, backup, effort))
         logger.warning(
             "Cloud brain stream failed (%s); using local %s without tools",
             exc,
@@ -741,7 +768,9 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
                 # Only if the user actually asked for themself ("email my
                 # friend" must not quietly become a mail to the user).
                 if not re.search(
-                    r"\b(me|myself|my (own )?(email|inbox|mail|address)|mujhe|khud)\b",
+                    r"\b(me|myself|my (own )?(email|inbox|mail|address)|mujhe|khud|"
+                    r"m[ií]|m[ií] mismo|mi (propio )?(correo|email|gmail|outlook)|"
+                    r"env[ií]amelo|m[aá]ndamelo|env[ií]ame|m[aá]ndame)\b",
                     said,
                     re.I,
                 ):
