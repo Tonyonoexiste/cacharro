@@ -871,15 +871,54 @@ def float_hud(on: bool) -> None:
         _HUD_RECT.clear()
 
 
-def orb_frames(state: str, size: int):
+# Cacharro: colores de la bola. nombre -> (color normal, color pensando); None = rojo original de Ultron.
+PALETAS: dict[str, tuple[str, str] | None] = {
+    "Cian (Cacharro)": ("#00e5ff", "#ff9a1e"),
+    "Azul": ("#2f7bff", "#00e5ff"),
+    "Verde": ("#1eff8c", "#ffd21e"),
+    "Morado": ("#b44bff", "#ff4fd8"),
+    "Naranja": ("#ff8a1e", "#ffd21e"),
+    "Dorado": ("#ffc21e", "#ff6a1e"),
+    "Rojo (Ultron)": None,
+}
+PALETA_DEFECTO = "Cian (Cacharro)"
+
+
+def paleta(nombre: str | None) -> tuple[str, str] | None:
+    return PALETAS.get(nombre or PALETA_DEFECTO, PALETAS[PALETA_DEFECTO])
+
+
+def _rgb(hexcol: str) -> tuple[int, int, int]:
+    h = hexcol.lstrip("#")
+    return int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+
+
+def tint(img, hexcol: str):
+    """Repaint an RGBA frame in one hue, keeping its light and shade (and alpha)."""
+    import colorsys
+
+    from PIL import Image
+
+    r, g, b = _rgb(hexcol)
+    hue = round(colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)[0] * 255)
+    _h, sat, val = img.convert("RGB").convert("HSV").split()
+    hsv = Image.merge("HSV", (Image.new("L", img.size, hue), sat, val))
+    return Image.merge("RGBA", (*hsv.convert("RGB").split(), img.getchannel("A")))
+
+
+def orb_frames(state: str, size: int, color: str | None = None):
     """The floating orb: loops rendered from the HUD's v3 neural orb (scripts/make_widget_orb.py)."""
     from PIL import Image, ImageOps, ImageSequence
+
+    pal = paleta(color)
 
     look = {"follow": "hearing", "starting": "idle", "paused": "idle"}.get(state, state)
     frames = []
     with Image.open(Path(__file__).with_name("widget_orb") / f"{look}.webp") as im:
         for f in ImageSequence.Iterator(im):
             f = f.convert("RGBA").resize((size, size), Image.LANCZOS)
+            if pal and look != "error":  # error keeps its purple
+                f = tint(f, pal[1] if look == "thinking" else pal[0])
             if state in (
                 "starting",
                 "paused",
@@ -935,14 +974,14 @@ class Widget:
         )
         self.canvas.pack()
         self.img = self.canvas.create_image(0, 0, anchor="nw")
-        # "ULTRON" under the orb — shadow first for legibility on any wallpaper.
-        font = ("Segoe UI", max(10, round(self.SIZE * 0.16)), "bold")
+        # "CACHARRO" under the orb — shadow first for legibility on any wallpaper.
+        font = ("Segoe UI", max(9, round(self.SIZE * 0.13)), "bold")
         ty = self.SIZE + self.LABEL_H // 2
         self.canvas.create_text(
-            self.SIZE // 2 + 1, ty + 1, text="ULTRON", fill="#1a0202", font=font
+            self.SIZE // 2 + 1, ty + 1, text="CACHARRO", fill="#020a0c", font=font
         )
-        self.canvas.create_text(
-            self.SIZE // 2, ty, text="ULTRON", fill="#ff3b2e", font=font
+        self.label = self.canvas.create_text(
+            self.SIZE // 2, ty, text="CACHARRO", fill="#00e5ff", font=font
         )
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)
@@ -958,6 +997,30 @@ class Widget:
         self.tick, self.press, self.shown = 0, None, None
         # Rendering all looks takes a few seconds, so do it off the UI thread.
         self.pil: dict[str, list] = {}
+        self.color = None
+        self._recolor()
+        self._pill_init(tk, sw)
+        self.menu = tk.Menu(self.win, tearoff=0)
+        self.menu.add_command(label="Escúchame / abrir", command=lambda: self.app.click())
+        self.menu.add_command(label="Conectar el móvil", command=show_phone_info)
+        self.menu.add_command(label="Ocultar la bola", command=app.toggle_widget)
+        for ev, fn in (
+            ("<ButtonPress-1>", self._down),
+            ("<B1-Motion>", self._drag),
+            ("<ButtonRelease-1>", self._up),
+            ("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root)),
+        ):
+            self.canvas.bind(ev, fn)
+        self._frame()
+
+    def _recolor(self) -> None:
+        """(Re)draw every look in the chosen colour, off the UI thread (takes a few seconds)."""
+        color = self.app.s.get("orb_color", PALETA_DEFECTO)
+        self.color = color
+        pal = paleta(color)
+        self.canvas.itemconfigure(self.label, fill=pal[0] if pal else "#ff3b2e")
+        pil: dict[str, list] = {}
+        self.pil, self.frames = pil, {}
 
         def render():
             try:
@@ -971,23 +1034,13 @@ class Widget:
                     "follow",
                     "error",
                 ):
-                    self.pil[st] = orb_frames(st, self.SIZE)
+                    if self.color != color:  # changed again meanwhile
+                        return
+                    pil[st] = orb_frames(st, self.SIZE, color)
             except Exception:
                 log.exception("Orb rendering failed")
 
         threading.Thread(target=render, daemon=True, name="ultron-orb").start()
-        self._pill_init(tk, sw)
-        self.menu = tk.Menu(self.win, tearoff=0)
-        self.menu.add_command(label="Open Ultron", command=open_hud)
-        self.menu.add_command(label="Hide this widget", command=app.toggle_widget)
-        for ev, fn in (
-            ("<ButtonPress-1>", self._down),
-            ("<B1-Motion>", self._drag),
-            ("<ButtonRelease-1>", self._up),
-            ("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root)),
-        ):
-            self.canvas.bind(ev, fn)
-        self._frame()
 
     def _pill_init(self, tk, sw: int) -> None:  # noqa: ANN001
         """Pilot mode's pill (drawn by pilot_pill): top centre, see-through to clicks."""
@@ -1050,7 +1103,7 @@ class Widget:
             self.app.s["widget_pos"] = [self.win.winfo_x(), self.win.winfo_y()]
             save_settings(self.app.s)
         else:
-            open_hud()
+            self.app.click()
         self.press = None
 
     def _frame(self):
@@ -1058,6 +1111,8 @@ class Widget:
             self.root.destroy()
             return
         self._pill_frame()
+        if self.app.s.get("orb_color", PALETA_DEFECTO) != self.color:
+            self._recolor()
         state = self.app.state or "starting"
         visible = self.app.s.get("widget", True)
         if visible != self.shown:
@@ -1090,6 +1145,21 @@ class Widget:
 
 
 class UltronApp:
+    def _rgb_state(self, state: str) -> tuple[int, int, int]:
+        pal = paleta(self.s.get("orb_color"))
+        if pal is None or state in ("paused", "starting", "error"):
+            return self.COLORS[state]
+        return _rgb(pal[1] if state == "thinking" else pal[0])
+
+    def _set_color(self, name: str):
+        def fn(_icon, _item):
+            self.s["orb_color"] = name
+            save_settings(self.s)
+            if self.icon is not None:
+                self.icon.icon = self._image(self._rgb_state(self.state or "idle"))
+
+        return fn
+
     COLORS = {
         "idle": (255, 40, 30),
         "follow": (255, 90, 40),
@@ -1139,7 +1209,7 @@ class UltronApp:
             return
         self.state = state
         report_state(state)
-        self.icon.icon = self._image(self.COLORS[state])
+        self.icon.icon = self._image(self._rgb_state(state))
         self.icon.title = self.TIPS[state]
 
     def _events(self) -> None:
@@ -1224,7 +1294,7 @@ class UltronApp:
             for n in list_mics()
         ]
         return pystray.Menu(
-            Item("Abrir Cacharro", lambda *_: open_hud(), default=True),
+            Item("Escúchame / abrir Cacharro", lambda *_: self.click(), default=True),
             Item("Conectar el móvil (dirección y clave)", lambda *_: show_phone_info()),
             Item(
                 "Bola flotante",
@@ -1240,6 +1310,20 @@ class UltronApp:
                 "Voz privada (sin internet, robótica)",
                 self._toggle("private_voice"),
                 checked=lambda _i: self.s["private_voice"],
+            ),
+            Item(
+                "Color de la bola",
+                pystray.Menu(
+                    *(
+                        Item(
+                            n,
+                            self._set_color(n),
+                            checked=lambda _i, n=n: self.s.get("orb_color", PALETA_DEFECTO) == n,
+                            radio=True,
+                        )
+                        for n in PALETAS
+                    )
+                ),
             ),
             Item("Micrófono", pystray.Menu(*mics)),
             Item(
@@ -1261,6 +1345,15 @@ class UltronApp:
             ),
             Item("Cerrar Cacharro", self.quit),
         )
+
+    def click(self) -> None:
+        """Cacharro: con la ventana del orbe (Node.js) la abre; sin ella, escucha sin palabra clave."""
+        if os.environ.get("CACHARRO_HUD", "1") == "1":
+            open_hud()
+            return
+        self.mouth.stop()
+        self.conversing = True
+        self.mouth.say("¿Sí? Dime.")  # al acabar de hablar escucha unos segundos sin "oye cacharro"
 
     def toggle_widget(self) -> None:
         self.s["widget"] = not self.s.get("widget", True)
@@ -1286,7 +1379,7 @@ class UltronApp:
 
         self.icon = pystray.Icon(
             "ultron",
-            self._image(self.COLORS["starting"]),
+            self._image(self._rgb_state("starting")),
             "Cacharro: arrancando",
             self.menu(),
         )

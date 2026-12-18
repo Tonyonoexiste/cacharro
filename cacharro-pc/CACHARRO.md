@@ -18,6 +18,19 @@ Basado en [OpenUltron](https://github.com/codeWithNitish01/OpenUltron) (licencia
 
 Sigue teniendo todo lo de OpenUltron: reconoce solo **tu voz** (di "aprende mi voz"), **modo piloto** (maneja el PC por ti), "¿qué hay en mi pantalla?", Gmail, tiempo, búsqueda web, recordatorios, Telegram, protección de contraseñas y registro de acciones.
 
+## La bola animada
+
+![Bola de Cacharro](assets/cacharro-bola.gif)
+
+Una bola flotante siempre encima de las ventanas, con **CACHARRO** debajo. Se mueve más cuando te oye, cambia de color mientras piensa y se pone gris con el micrófono apagado.
+
+- **Arrastrar**: moverla. **Clic**: abrir la ventana grande del orbe o, si no tienes Node.js, que Cacharro te escuche sin decir "oye cacharro". **Clic derecho**: ocultarla o conectar el móvil.
+- **Color**: icono junto al reloj → clic derecho → **Color de la bola**. El cambio se ve al momento.
+
+![Colores](assets/cacharro-bola-colores.png)
+
+Para volver a mostrarla: icono junto al reloj → **Bola flotante**.
+
 ## Instalar (Windows 10/11)
 
 1. Instala **Python 3.13** desde https://www.python.org/downloads/ (marca *Add python.exe to PATH*).
