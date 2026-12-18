@@ -734,7 +734,12 @@ def serve(
 
     from ultron.server.auth_middleware import check_bind_safety
 
-    check_bind_safety(bind_host, api_key=api_key)
+    # Cacharro: on the network, every request from off this PC already needs the
+    # phone key (phone_link.guard_middleware, installed unconditionally in app.py),
+    # so that key counts as the protection the bind check asks for.
+    from ultron import phone_link
+
+    check_bind_safety(bind_host, api_key=api_key or phone_link.ensure_paired())
 
     # Log credential status at startup
     from ultron.core.credentials import TOOL_CREDENTIALS, get_credential_status

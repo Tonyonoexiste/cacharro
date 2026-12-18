@@ -22,9 +22,13 @@ Write-Host "Usando Python $pyver"
 
 Paso "2/7 Instalando Cacharro (la primera vez tarda bastante: son ~2 GB)"
 $env:SETUPTOOLS_SCM_PRETEND_VERSION = "0.1.0"
-if (-not (Test-Path ".venv\Scripts\python.exe")) { & py "-$pyver" -m venv .venv }
-& .\.venv\Scripts\python.exe -m pip install --upgrade pip -q
-& .\.venv\Scripts\python.exe -m pip install -e ".[server,desktop,ultron-desktop,browser]" comtypes scipy onnxruntime -q
+# Fuera de la carpeta del código: OneDrive bloquea los archivos mientras sincroniza y son ~2 GB.
+$venv = Join-Path $conf "venv"
+$py = Join-Path $venv "Scripts\python.exe"
+New-Item -ItemType Directory -Force $conf | Out-Null
+if (-not (Test-Path $py)) { & py "-$pyver" -m venv $venv }
+& $py -m pip install --upgrade pip -q
+& $py -m pip install -e ".[server,desktop,ultron-desktop,browser]" comtypes scipy onnxruntime -q
 if ($LASTEXITCODE -ne 0) { Write-Host "Falló la instalación de dependencias." -ForegroundColor Red; exit 1 }
 
 Paso "3/7 Cerebro: Gemini o NVIDIA"
@@ -66,7 +70,7 @@ $old.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Valu
 Write-Host "Guardado en $keys (solo en este PC; nunca se sube a GitHub)."
 
 Paso "4/7 Arranque automático al encender el PC"
-$pyw = Join-Path $dir ".venv\Scripts\pythonw.exe"
+$pyw = Join-Path $venv "Scripts\pythonw.exe"
 Set-ItemProperty "HKCU:\Software\Microsoft\Windows\CurrentVersion\Run" -Name "Ultron" -Value "`"$pyw`" -m ultron.ultron_desktop"
 $ws = New-Object -ComObject WScript.Shell
 $lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "Cacharro.lnk"))
@@ -74,6 +78,9 @@ $lnk.TargetPath = $pyw
 $lnk.Arguments = "-m ultron.ultron_desktop --open"
 $lnk.WorkingDirectory = $dir
 $lnk.Description = "Cacharro, tu asistente"
+$ico = Join-Path $conf "cacharro.ico"
+& $py -c "from ultron import cacharro_sphere as c; c.frames('speaking',256,'#00e5ff','#ff9a1e')[10].save(r'$ico', sizes=[(16,16),(32,32),(48,48),(64,64),(128,128),(256,256)])" 2>$null
+if (Test-Path $ico) { $lnk.IconLocation = $ico }
 $lnk.Save()
 Write-Host "Arrancará solo con Windows. También hay un acceso 'Cacharro' en el escritorio."
 
@@ -98,7 +105,7 @@ Get-CimInstance Win32_Process -Filter "Name='pythonw.exe'" |
     Where-Object { $_.CommandLine -like "*ultron.ultron_desktop*" -or $_.CommandLine -like "*ultron.cli*serve*" } |
     ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 Start-Process $pyw -ArgumentList "-m", "ultron.ultron_desktop" -WorkingDirectory $dir
-$clave = & .\.venv\Scripts\python.exe -c "from ultron import phone_link; print(phone_link.ensure_paired())"
+$clave = & $py -c "from ultron import phone_link; print(phone_link.ensure_paired())"
 
 Write-Host "`nCacharro está en marcha (icono junto al reloj) y arrancará solo cada vez que enciendas el PC." -ForegroundColor Green
 Write-Host "La primera vez descarga el modelo de voz (Whisper), espera un par de minutos."

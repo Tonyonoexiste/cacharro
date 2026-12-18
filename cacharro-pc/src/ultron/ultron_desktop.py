@@ -1,7 +1,7 @@
 """Ultron desktop app: a tray icon that keeps Ultron running in the background
 and always listening for "Ultron".
 
-Run:  .venv\\Scripts\\pythonw.exe -m ultron.ultron_desktop
+Run:  %USERPROFILE%\\.openjarvis\\venv\\Scripts\\pythonw.exe -m ultron.ultron_desktop
 (the tray menu can also make it start with Windows).
 
 Privacy by design:
@@ -40,6 +40,9 @@ import numpy as np
 from ultron import voice_id
 from ultron.core.paths import get_config_dir
 
+# Cacharro: the venv may live outside the code folder (e.g. %USERPROFILE%\.openjarvis\venv,
+# away from OneDrive), so the helpers come from the Python running this file.
+BIN = Path(sys.executable).parent
 ROOT = Path(__file__).resolve().parents[2]
 HOME_DIR = get_config_dir()
 KEYS = HOME_DIR / "cloud-keys.env"
@@ -215,7 +218,7 @@ def ensure_services() -> None:
         log.info("Starting Ultron server")
         _CHILDREN.append(
             subprocess.Popen(
-                [str(ROOT / ".venv" / "Scripts" / "python.exe"), "-m", "ultron.cli"]
+                [str(BIN / "python.exe"), "-m", "ultron.cli"]
                 + ["serve", "--port", str(port)]
                 # Cacharro: escucha en la red para la app del móvil (con clave).
                 + (["--host", "0.0.0.0"] if os.environ.get("CACHARRO_REMOTO", "1") == "1" else []),
@@ -230,7 +233,7 @@ def ensure_services() -> None:
         _CHILDREN.append(
             subprocess.Popen(
                 [
-                    str(ROOT / ".venv" / "Scripts" / "ultron.exe"),
+                    str(BIN / "ultron.exe"),
                     "gui",
                     "--no-browser",
                     "--no-server",
@@ -290,7 +293,7 @@ def set_autostart(on: bool) -> None:
 
     with winreg.CreateKey(winreg.HKEY_CURRENT_USER, RUN_KEY) as k:
         if on:
-            exe = ROOT / ".venv" / "Scripts" / "pythonw.exe"
+            exe = BIN / "pythonw.exe"
             winreg.SetValueEx(
                 k, "Ultron", 0, winreg.REG_SZ, f'"{exe}" -m ultron.ultron_desktop'
             )
@@ -789,7 +792,8 @@ def open_app() -> None:
         return
 
     def go():
-        port = urlparse(API).port or 8000
+        # The settings' port (ensure_services may not have set API yet when this starts).
+        port = int(os.environ.get("ULTRON_API_PORT") or urlparse(API).port or 8000)
         for _ in range(180):  # the server may still be starting
             if _port_open(port):
                 break
@@ -1094,12 +1098,12 @@ class Widget:
         secs = (
             time.time() - info["since"] if working and info["since"] else info["took"]
         )
-        frame = (status, info["step"], round(secs, 1), self.tick if working else 0)
+        frame = (status, info["step"], round(secs, 1), self.tick * 4 // 7 if working else 0)
         if frame == self.pill_last:  # idle: nothing moves, nothing to draw
             return
         self.pill_last = frame
         self.pill.attributes("-topmost", True)
-        img = pilot_pill.render(status, info["step"], secs, self.tick, self.pill_k)
+        img = pilot_pill.render(status, info["step"], secs, self.tick * 4 // 7, self.pill_k)
         self.pill_img = ImageTk.PhotoImage(img)  # kept: Tk drops unreferenced images
         self.pill_label.configure(image=self.pill_img)
 
@@ -1134,7 +1138,9 @@ class Widget:
             (self.win.deiconify if visible else self.win.withdraw)()
             self.shown = visible
         if visible:
-            self.win.attributes("-topmost", True, "-alpha", self.ALPHA[state])
+            if state != getattr(self, "_shown_state", None):  # window attributes only on a change
+                self.win.attributes("-topmost", True, "-alpha", self.ALPHA[state])
+                self._shown_state = state
             from PIL import ImageTk
 
             for st in (
@@ -1142,15 +1148,14 @@ class Widget:
                 "idle",
             ):  # the idle look stands in until this state's frames are drawn
                 if st not in self.frames and st in self.pil:
-                    self.frames[st] = [ImageTk.PhotoImage(f) for f in self.pil[st]]
+                    self.frames[st] = [ImageTk.PhotoImage(f) for f in self.pil.pop(st)]
             frames = self.frames.get(state) or self.frames.get("idle")
             if frames:
-                self.tick += 1
-                i = (
-                    self.tick if state in self.ACTIVE else self.tick // 2
-                )  # calm states turn slowly
-                self.canvas.itemconfigure(self.img, image=frames[i % len(frames)])
-        self.root.after(70, self._frame)
+                self.tick += 1  # Cacharro: 25 fps, every frame (the loops are long enough to be calm)
+                self.canvas.itemconfigure(self.img, image=frames[self.tick % len(frames)])
+            elif self.tick % 50 == 0:
+                self.win.attributes("-topmost", True)
+        self.root.after(40, self._frame)
 
     def run(self):
         self.root.mainloop()
@@ -1261,6 +1266,9 @@ class UltronApp:
                         if self.icon is not None:
                             self.icon.icon = self._image(self._rgb_state(self.state or "idle"))
                     self.s["voice"] = c.get("voz") or ""
+                    if "bola" in c and bool(c["bola"]) != self.s.get("widget", True):
+                        self.s["widget"] = bool(c["bola"])
+                        save_settings(self.s)
                     os.environ["ULTRON_FX"] = str(c.get("fx", 0.5))
                     if c.get("escuchar_at", 0) > self._listen_at:
                         if self._listen_at:  # not the request left over from before we started
@@ -1406,6 +1414,10 @@ class UltronApp:
     def toggle_widget(self) -> None:
         self.s["widget"] = not self.s.get("widget", True)
         save_settings(self.s)
+        try:  # Cacharro: the same switch in the Cacharro window
+            httpx.put(f"{API}/api/cacharro/ajustes", json={"bola": self.s["widget"]}, timeout=3)
+        except Exception:
+            pass
 
     def quit(self, icon, _item) -> None:
         self.mouth.stop()
@@ -1513,6 +1525,7 @@ def main() -> None:
     ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\UltronDesktop")
     if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
         if "--open" in sys.argv:  # already running: the shortcut just opens the window
+            load_env()
             open_app()
             time.sleep(3)
         return

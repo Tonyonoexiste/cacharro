@@ -14,7 +14,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-FRAMES = 72
+FRAMES = 120  # at 25 fps: one calm 4.8 s loop
 SS = 3  # drawn 3x larger, then shrunk: smooth lines
 
 LOOKS = {  # energy, turns per loop of the wire sphere, pulse cycles per loop

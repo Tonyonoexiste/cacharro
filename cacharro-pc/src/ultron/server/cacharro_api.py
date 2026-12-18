@@ -50,7 +50,7 @@ _LISTEN = {"at": 0.0}
 _EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
 _LOG: list[dict[str, Any]] = []
 
-DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.5}
+DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.5, "bola": True}
 VOCES = {
     "es-ES-AlvaroNeural": "Álvaro (España)",
     "es-ES-ElviraNeural": "Elvira (España)",
@@ -315,6 +315,7 @@ class _Ajustes(BaseModel):
     acento: str | None = None
     voz: str | None = None
     fx: float | None = Field(None, ge=0, le=2)
+    bola: bool | None = None
 
 
 @router.put("/api/cacharro/ajustes")
@@ -363,6 +364,8 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         lk["voz"] = req.voz
     if req.fx is not None:
         lk["fx"] = round(req.fx, 2)
+    if req.bola is not None:
+        lk["bola"] = req.bola
     _save_look(lk)
     return ajustes(request)
 

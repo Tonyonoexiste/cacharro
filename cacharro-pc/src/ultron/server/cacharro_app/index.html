@@ -124,6 +124,9 @@
       <div class="row"><input type="color" id="cpick"> <span class="hint">color principal</span>
         <input type="color" id="apick"> <span class="hint">color al pensar</span></div>
       <p class="hint">Cambia a la vez la esfera, la bola flotante del escritorio y la app del móvil.</p>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:14px;cursor:pointer">
+        <input type="checkbox" id="bola" style="width:auto"> Mostrar la bola flotante en el escritorio</label>
+      <p class="hint">También desde el icono de Cacharro junto al reloj.</p>
     </div>
   </div></section>
 
@@ -351,6 +354,7 @@ function tab(name) {
   document.body.className = "tab-" + name;
   if (name === "chat") loadChat();
   if (name === "ajustes" || name === "movil") loadAjustes();
+  if (name === "color") api("/api/cacharro/desktop").then((d) => $("#bola").checked = d.bola !== false).catch(() => {});
   if (name === "color") mini.state = "speaking";
 }
 document.querySelectorAll("#rail button").forEach((b) => b.onclick = () => tab(b.dataset.tab));
@@ -404,6 +408,8 @@ for (const [n, c, a] of PALETAS) { const b = document.createElement("button"); b
   b.innerHTML = `<i style="background:radial-gradient(circle,#fff 0 15%,${c} 45%,${c}00 72%);box-shadow:0 0 12px ${c}"></i>${n}`;
   b.onclick = () => saveColor(c, a); $("#swatches").appendChild(b); }
 async function saveColor(c, a) { applyColors(c, a); try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ color: c, acento: a }) }); } catch {} }
+$("#bola").onchange = async () => { try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ bola: $("#bola").checked }) }); } catch {} };
+api("/api/cacharro/desktop").then((d) => $("#bola").checked = d.bola !== false).catch(() => {});
 $("#cpick").onchange = () => saveColor($("#cpick").value, LOOK.acento);
 $("#apick").onchange = () => saveColor(LOOK.color, $("#apick").value);
 
