@@ -31,11 +31,17 @@ object Cacharro {
 
     fun setListen(ctx: Context, on: Boolean) = prefs(ctx).edit().putBoolean("listen", on).apply()
 
+    // ---------- colores (los mismos que en el PC) ----------
+    fun color(ctx: Context): String = prefs(ctx).getString("color", "#00e5ff")!!
+    fun acento(ctx: Context): String = prefs(ctx).getString("acento", "#ff9a1e")!!
+    fun setColors(ctx: Context, c: String, a: String) =
+        prefs(ctx).edit().putString("color", c).putString("acento", a).apply()
+
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
     // ---------- servidor ----------
     /** Llamada bloqueante: úsala fuera del hilo principal. */
-    private fun request(ctx: Context, path: String, body: JSONObject?, timeoutMs: Int): JSONObject {
+    private fun request(ctx: Context, path: String, body: JSONObject?, timeoutMs: Int, method: String = "POST"): JSONObject {
         val base = server(ctx)
         require(base.isNotEmpty()) { "Configura primero la dirección del portátil" }
         val conn = URL(base + path).openConnection() as HttpURLConnection
@@ -43,7 +49,7 @@ object Cacharro {
         conn.readTimeout = timeoutMs
         conn.setRequestProperty("X-Cacharro-Token", token(ctx))
         if (body != null) {
-            conn.requestMethod = "POST"
+            conn.requestMethod = method
             conn.doOutput = true
             conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
             conn.outputStream.use { it.write(body.toString().toByteArray()) }
@@ -51,11 +57,17 @@ object Cacharro {
         val code = conn.responseCode
         val text = (if (code < 400) conn.inputStream else conn.errorStream)?.bufferedReader()?.readText() ?: ""
         if (code == 401) throw IllegalStateException("La clave no es correcta")
-        if (code >= 400) throw IllegalStateException("El servidor respondió con error $code")
+        if (code >= 400) throw IllegalStateException(
+            runCatching { JSONObject(text).optString("detail") }.getOrNull()?.takeIf { it.isNotBlank() }
+                ?: "El servidor respondió con error $code")
         return JSONObject(text)
     }
 
     fun ping(ctx: Context) = request(ctx, "/api/ping", null, 8000)
+    fun estado(ctx: Context) = request(ctx, "/api/cacharro/estado", null, 5000)
+    fun ajustes(ctx: Context) = request(ctx, "/api/cacharro/ajustes", null, 10000)
+    fun guardarAjustes(ctx: Context, cambios: JSONObject) =
+        request(ctx, "/api/cacharro/ajustes", cambios, 15000, "PUT")
 
     fun ask(ctx: Context, text: String): String = try {
         request(ctx, "/api/chat", JSONObject().put("text", text), 90000).optString("reply", "Hecho.")

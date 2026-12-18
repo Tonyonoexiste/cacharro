@@ -778,7 +778,35 @@ EDGE = next(
 )
 
 
-def _hud_window() -> int:
+def open_app() -> None:
+    """Cacharro: open the Cacharro window (sphere + tabs) served by the API, or raise it."""
+    if hwnd := _hud_window("Cacharro"):
+        user32 = ctypes.windll.user32
+        user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+        user32.keybd_event(0x12, 0, 0, 0)
+        user32.keybd_event(0x12, 0, 2, 0)
+        user32.SetForegroundWindow(hwnd)
+        return
+
+    def go():
+        port = urlparse(API).port or 8000
+        for _ in range(180):  # the server may still be starting
+            if _port_open(port):
+                break
+            time.sleep(1)
+        url = f"http://127.0.0.1:{port}/cacharro"
+        if EDGE:  # fixed exe path, arg list, no shell
+            subprocess.Popen(
+                [str(EDGE), f"--app={url}", "--window-size=1000,800"],  # nosemgrep
+                creationflags=NOWIN,
+            )
+        else:
+            webbrowser.open(url)
+
+    threading.Thread(target=go, daemon=True, name="cacharro-open-app").start()
+
+
+def _hud_window(name: str = "Ultron") -> int:
     """The open HUD app window (Edge, titled just "Ultron"), or 0."""
     from ctypes import wintypes
 
@@ -788,7 +816,7 @@ def _hud_window() -> int:
         title, cls = ctypes.create_unicode_buffer(64), ctypes.create_unicode_buffer(64)
         user32.GetWindowTextW(hwnd, title, 64)
         user32.GetClassNameW(hwnd, cls, 64)
-        if title.value == "Ultron" and cls.value == "Chrome_WidgetWin_1":
+        if title.value == name and cls.value == "Chrome_WidgetWin_1":
             found.append(hwnd)
         return True
 
@@ -885,6 +913,9 @@ PALETA_DEFECTO = "Cian (Cacharro)"
 
 
 def paleta(nombre: str | None) -> tuple[str, str] | None:
+    if nombre and nombre.startswith("#"):
+        c, _, a = nombre.partition(",")
+        return c, a or "#ff9a1e"
     return PALETAS.get(nombre or PALETA_DEFECTO, PALETAS[PALETA_DEFECTO])
 
 
@@ -907,28 +938,11 @@ def tint(img, hexcol: str):
 
 
 def orb_frames(state: str, size: int, color: str | None = None):
-    """The floating orb: loops rendered from the HUD's v3 neural orb (scripts/make_widget_orb.py)."""
-    from PIL import Image, ImageOps, ImageSequence
+    """Cacharro: the floating orb is the HUD sphere (cacharro_sphere), in the chosen colours."""
+    pal = paleta(color) or ("#ff2a1f", "#ff9a1e")
+    from ultron import cacharro_sphere
 
-    pal = paleta(color)
-
-    look = {"follow": "hearing", "starting": "idle", "paused": "idle"}.get(state, state)
-    frames = []
-    with Image.open(Path(__file__).with_name("widget_orb") / f"{look}.webp") as im:
-        for f in ImageSequence.Iterator(im):
-            f = f.convert("RGBA").resize((size, size), Image.LANCZOS)
-            if pal and look != "error":  # error keeps its purple
-                f = tint(f, pal[1] if look == "thinking" else pal[0])
-            if state in (
-                "starting",
-                "paused",
-            ):  # grey while starting up or with the mic off
-                f = Image.merge(
-                    "RGBA",
-                    (*ImageOps.grayscale(f).convert("RGB").split(), f.getchannel("A")),
-                )
-            frames.append(f)
-    return frames
+    return cacharro_sphere.frames(state, size, *pal)
 
 
 class Widget:
@@ -1001,7 +1015,8 @@ class Widget:
         self._recolor()
         self._pill_init(tk, sw)
         self.menu = tk.Menu(self.win, tearoff=0)
-        self.menu.add_command(label="Escúchame / abrir", command=lambda: self.app.click())
+        self.menu.add_command(label="Abrir Cacharro", command=lambda: self.app.click())
+        self.menu.add_command(label="Escúchame", command=lambda: self.app.listen_now())
         self.menu.add_command(label="Conectar el móvil", command=show_phone_info)
         self.menu.add_command(label="Ocultar la bola", command=app.toggle_widget)
         for ev, fn in (
@@ -1018,7 +1033,7 @@ class Widget:
         color = self.app.s.get("orb_color", PALETA_DEFECTO)
         self.color = color
         pal = paleta(color)
-        self.canvas.itemconfigure(self.label, fill=pal[0] if pal else "#ff3b2e")
+        self.canvas.itemconfigure(self.label, fill=pal[0] if pal else "#ff2a1f")
         pil: dict[str, list] = {}
         self.pil, self.frames = pil, {}
 
@@ -1155,6 +1170,11 @@ class UltronApp:
         def fn(_icon, _item):
             self.s["orb_color"] = name
             save_settings(self.s)
+            pal = paleta(name) or ("#ff2a1f", "#ff9a1e")
+            try:
+                httpx.put(f"{API}/api/cacharro/ajustes", json={"color": pal[0], "acento": pal[1]}, timeout=3)
+            except Exception:
+                pass
             if self.icon is not None:
                 self.icon.icon = self._image(self._rgb_state(self.state or "idle"))
 
@@ -1191,6 +1211,7 @@ class UltronApp:
         self.pilot = ""  # Pilot mode's status while it is on ("" = off)
         self.pilot_info = {"step": 0, "since": 0.0, "took": 0.0}
         self.conversing = False
+        self._listen_at = 0.0
         self.state = ""
         self.icon = None
         self.done = False
@@ -1229,6 +1250,26 @@ class UltronApp:
                 self.pilot_info = {
                     k: d.get(f"pilot_{k}") or 0 for k in ("step", "since", "took")
                 }
+                try:  # Cacharro: colour, voice and "listen now" from the Cacharro window/phone
+                    c = httpx.get(f"{API}/api/cacharro/desktop", timeout=3).json()
+                    want = f"{c['color']},{c['acento']}"
+                    if self.s.get("orb_color") != want and not (
+                        paleta(self.s.get("orb_color")) == (c["color"], c["acento"])
+                    ):
+                        self.s["orb_color"] = want
+                        save_settings(self.s)
+                        if self.icon is not None:
+                            self.icon.icon = self._image(self._rgb_state(self.state or "idle"))
+                    self.s["voice"] = c.get("voz") or ""
+                    os.environ["ULTRON_FX"] = str(c.get("fx", 0.5))
+                    if c.get("escuchar_at", 0) > self._listen_at:
+                        if self._listen_at:  # not the request left over from before we started
+                            self.listen_now()
+                        self._listen_at = c["escuchar_at"]
+                    elif not self._listen_at:
+                        self._listen_at = c.get("escuchar_at", 0) or 1e-9
+                except Exception:
+                    pass
                 if d.get("restart_at", 0) > self.started:  # "Ultron, restart yourself"
                     self._restart()
                 for ev in d.get("events", []):
@@ -1294,7 +1335,13 @@ class UltronApp:
             for n in list_mics()
         ]
         return pystray.Menu(
-            Item("Escúchame / abrir Cacharro", lambda *_: self.click(), default=True),
+            Item("Abrir Cacharro", lambda *_: self.click(), default=True),
+            Item("Escúchame (sin decir «oye cacharro»)", lambda *_: self.listen_now()),
+            Item(
+                "Ultron avanzado (necesita Node.js)",
+                lambda *_: open_hud(),
+                visible=os.environ.get("CACHARRO_HUD", "0") == "1",
+            ),
             Item("Conectar el móvil (dirección y clave)", lambda *_: show_phone_info()),
             Item(
                 "Bola flotante",
@@ -1347,10 +1394,11 @@ class UltronApp:
         )
 
     def click(self) -> None:
-        """Cacharro: con la ventana del orbe (Node.js) la abre; sin ella, escucha sin palabra clave."""
-        if os.environ.get("CACHARRO_HUD", "1") == "1":
-            open_hud()
-            return
+        """Cacharro: open the Cacharro window (sphere + tabs)."""
+        open_app()
+
+    def listen_now(self) -> None:
+        """Cacharro: listen without the wake word (a click on the big sphere)."""
         self.mouth.stop()
         self.conversing = True
         self.mouth.say("¿Sí? Dime.")  # al acabar de hablar escucha unos segundos sin "oye cacharro"
@@ -1465,7 +1513,7 @@ def main() -> None:
     ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\UltronDesktop")
     if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
         if "--open" in sys.argv:  # already running: the shortcut just opens the window
-            open_hud()
+            open_app()
             time.sleep(3)
         return
     try:  # draw the orb at real pixels (sharp) instead of letting Windows stretch it
@@ -1473,8 +1521,8 @@ def main() -> None:
     except Exception:
         pass
     load_env()
-    if os.environ.get("CACHARRO_HUD", "1") == "1":  # 0 en un portátil sin Node.js
-        open_hud()  # always show the window with the orb, also after a restart
+    if os.environ.get("CACHARRO_VENTANA", "1") == "1":  # 0 = solo la bola flotante
+        open_app()  # Cacharro: the sphere window, also after a restart
     try:
         UltronApp().run()
     except Exception:

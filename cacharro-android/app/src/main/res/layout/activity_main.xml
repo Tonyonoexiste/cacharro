@@ -2,172 +2,252 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg"
+    android:background="#05080B"
     android:fitsSystemWindows="true"
-    android:orientation="vertical"
-    android:padding="16dp">
+    android:orientation="vertical">
 
+    <!-- Pestañas arriba -->
     <LinearLayout
+        android:id="@+id/tabs"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
+        android:layout_height="48dp"
         android:orientation="horizontal">
 
-        <View
-            android:id="@+id/orb"
-            android:layout_width="40dp"
-            android:layout_height="40dp"
-            android:background="@drawable/orb" />
+        <TextView android:id="@+id/tabEsfera" style="@style/Tab" android:text="◉  Esfera" />
+        <TextView android:id="@+id/tabChat" style="@style/Tab" android:text="💬  Chat" />
+        <TextView android:id="@+id/tabColor" style="@style/Tab" android:text="🎨  Color" />
+        <TextView android:id="@+id/tabAjustes" style="@style/Tab" android:text="⚙️  Ajustes" />
+    </LinearLayout>
 
+    <View
+        android:id="@+id/tabLine"
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="@color/line" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <!-- ESFERA: al abrir la app solo se ve la esfera -->
         <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="14dp"
-            android:layout_weight="1"
-            android:orientation="vertical">
+            android:id="@+id/pageEsfera"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:padding="16dp">
 
             <TextView
+                android:id="@+id/nombre"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Cacharro"
-                android:textColor="@color/text"
-                android:textSize="22sp"
+                android:layout_marginTop="6dp"
+                android:letterSpacing="0.5"
+                android:text="CACHARRO"
+                android:textColor="@color/acc"
+                android:textSize="13sp"
                 android:textStyle="bold" />
+
+            <com.cacharro.app.SphereView
+                android:id="@+id/sphere"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1" />
 
             <TextView
                 android:id="@+id/status"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="@color/dim"
-                android:textSize="13sp" />
-        </LinearLayout>
-
-        <Button
-            android:id="@+id/settingsBtn"
-            style="@style/Btn"
-            android:text="Ajustes" />
-    </LinearLayout>
-
-    <!-- Ajustes de conexión (se ocultan cuando ya está configurado) -->
-    <LinearLayout
-        android:id="@+id/settings"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:background="@drawable/card"
-        android:orientation="vertical"
-        android:padding="14dp">
-
-        <TextView style="@style/Label" android:text="Dirección del portátil (la ves en el panel de Cacharro)" />
-        <EditText
-            android:id="@+id/server"
-            style="@style/Field"
-            android:hint="100.101.102.103:8765"
-            android:inputType="textUri" />
-
-        <TextView style="@style/Label" android:text="Clave de la app" />
-        <EditText
-            android:id="@+id/token"
-            style="@style/Field"
-            android:hint="abcd2345efgh"
-            android:inputType="textVisiblePassword|textNoSuggestions" />
-
-        <Button
-            android:id="@+id/saveBtn"
-            style="@style/BtnPrimary"
-            android:layout_width="match_parent"
-            android:layout_marginTop="10dp"
-            android:text="Guardar y probar conexión" />
-
-        <Button
-            android:id="@+id/batteryBtn"
-            style="@style/Btn"
-            android:layout_width="match_parent"
-            android:layout_marginTop="6dp"
-            android:text="Que Android no la cierre (batería)" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="14dp"
-        android:background="@drawable/card"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:padding="14dp">
-
-        <LinearLayout
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:orientation="vertical">
+                android:letterSpacing="0.2"
+                android:textAllCaps="true"
+                android:textColor="@color/acc"
+                android:textSize="12sp" />
 
             <TextView
+                android:id="@+id/dijiste"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:text="Escucha siempre activa"
+                android:layout_marginTop="8dp"
+                android:gravity="center"
+                android:textColor="@color/dim"
+                android:textSize="14sp" />
+
+            <TextView
+                android:id="@+id/respuesta"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="4dp"
+                android:gravity="center"
+                android:maxLines="5"
+                android:minHeight="48dp"
                 android:textColor="@color/text"
-                android:textStyle="bold" />
+                android:textSize="17sp" />
 
-            <TextView
-                android:layout_width="wrap_content"
+            <LinearLayout
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:text="Di «hey cacharro» aunque la pantalla esté apagada"
-                android:textColor="@color/dim"
-                android:textSize="13sp" />
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <Switch
+                    android:id="@+id/listenSw"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Escucha «oye cacharro» siempre"
+                    android:textColor="@color/dim"
+                    android:textSize="13sp" />
+
+                <Button
+                    android:id="@+id/micBtn"
+                    style="@style/BtnPrimary"
+                    android:layout_marginStart="10dp"
+                    android:text="🎤  Hablar" />
+            </LinearLayout>
         </LinearLayout>
 
-        <Switch
-            android:id="@+id/listenSw"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content" />
-    </LinearLayout>
-
-    <ScrollView
-        android:id="@+id/scroll"
-        android:layout_width="match_parent"
-        android:layout_height="0dp"
-        android:layout_marginTop="14dp"
-        android:layout_weight="1"
-        android:background="@drawable/card"
-        android:padding="12dp">
-
-        <TextView
-            android:id="@+id/log"
+        <!-- CHAT -->
+        <LinearLayout
+            android:id="@+id/pageChat"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:lineSpacingExtra="6dp"
-            android:textColor="@color/text"
-            android:textIsSelectable="true"
-            android:textSize="15sp" />
-    </ScrollView>
+            android:layout_height="match_parent"
+            android:orientation="vertical"
+            android:padding="14dp"
+            android:visibility="gone">
 
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
+            <ScrollView
+                android:id="@+id/scroll"
+                android:layout_width="match_parent"
+                android:layout_height="0dp"
+                android:layout_weight="1"
+                android:background="@drawable/card"
+                android:padding="12dp">
 
-        <EditText
-            android:id="@+id/msg"
-            style="@style/Field"
-            android:layout_width="0dp"
-            android:layout_weight="1"
-            android:hint="Escribe una orden…"
-            android:imeOptions="actionSend"
-            android:inputType="textCapSentences" />
+                <TextView
+                    android:id="@+id/log"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:lineSpacingExtra="6dp"
+                    android:textColor="@color/text"
+                    android:textIsSelectable="true"
+                    android:textSize="15sp" />
+            </ScrollView>
 
-        <Button
-            android:id="@+id/micBtn"
-            style="@style/BtnPrimary"
-            android:layout_marginStart="8dp"
-            android:text="🎤" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
 
-        <Button
-            android:id="@+id/sendBtn"
-            style="@style/Btn"
-            android:layout_marginStart="6dp"
-            android:text="Enviar" />
-    </LinearLayout>
+                <EditText
+                    android:id="@+id/msg"
+                    style="@style/Field"
+                    android:layout_width="0dp"
+                    android:layout_weight="1"
+                    android:hint="Escribe a Cacharro…"
+                    android:imeOptions="actionSend"
+                    android:inputType="textCapSentences" />
+
+                <Button
+                    android:id="@+id/sendBtn"
+                    style="@style/BtnPrimary"
+                    android:layout_marginStart="8dp"
+                    android:text="Enviar" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- COLOR -->
+        <ScrollView
+            android:id="@+id/pageColor"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <com.cacharro.app.SphereView
+                    android:id="@+id/miniSphere"
+                    android:layout_width="match_parent"
+                    android:layout_height="220dp" />
+
+                <TextView style="@style/Section" android:text="Elige un color" />
+
+                <GridLayout
+                    android:id="@+id/swatches"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:columnCount="3" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Cambia a la vez el móvil, la esfera del PC y la bola flotante."
+                    android:textColor="@color/dim"
+                    android:textSize="13sp" />
+            </LinearLayout>
+        </ScrollView>
+
+        <!-- AJUSTES -->
+        <ScrollView
+            android:id="@+id/pageAjustes"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout style="@style/Card">
+                    <TextView style="@style/Section" android:text="Conexión con el PC" />
+                    <TextView style="@style/Label" android:text="Dirección (icono de Cacharro en el PC › Conectar el móvil)" />
+                    <EditText android:id="@+id/server" style="@style/Field" android:hint="192.168.1.50:8765" android:inputType="textUri" />
+                    <TextView style="@style/Label" android:text="Clave del móvil" />
+                    <EditText android:id="@+id/token" style="@style/Field" android:hint="la clave que sale en el PC" android:inputType="textVisiblePassword|textNoSuggestions" />
+                    <Button android:id="@+id/saveBtn" style="@style/BtnPrimary" android:layout_width="match_parent" android:layout_marginTop="10dp" android:text="Guardar y probar conexión" />
+                    <Button android:id="@+id/batteryBtn" style="@style/Btn" android:layout_width="match_parent" android:text="Que Android no la cierre (batería)" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Card">
+                    <TextView style="@style/Section" android:text="Cerebro (IA)" />
+                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <Button android:id="@+id/provGemini" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1" android:text="Google Gemini" />
+                        <Button android:id="@+id/provNvidia" style="@style/Btn" android:layout_width="0dp" android:layout_weight="1" android:text="NVIDIA" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/hintGemini" style="@style/Label" android:text="Clave de Gemini" />
+                    <EditText android:id="@+id/kGemini" style="@style/Field" android:hint="vacío = mantener la guardada" android:inputType="textPassword" />
+                    <TextView android:id="@+id/hintNvidia" style="@style/Label" android:text="Clave de NVIDIA" />
+                    <EditText android:id="@+id/kNvidia" style="@style/Field" android:hint="nvapi-…" android:inputType="textPassword" />
+                    <TextView style="@style/Label" android:text="Gratis: aistudio.google.com/apikey · build.nvidia.com" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Card">
+                    <TextView style="@style/Section" android:text="Gmail" />
+                    <TextView style="@style/Label" android:text="Tu Gmail" />
+                    <EditText android:id="@+id/gmail" style="@style/Field" android:hint="tucorreo@gmail.com" android:inputType="textEmailAddress" />
+                    <TextView android:id="@+id/hintGmail" style="@style/Label" android:text="Contraseña de aplicación (myaccount.google.com/apppasswords)" />
+                    <EditText android:id="@+id/gmailPw" style="@style/Field" android:hint="16 letras" android:inputType="textPassword" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Card">
+                    <TextView style="@style/Section" android:text="Voz del PC" />
+                    <Spinner android:id="@+id/voz" android:layout_width="match_parent" android:layout_height="wrap_content" />
+                </LinearLayout>
+
+                <Button android:id="@+id/saveServerBtn" style="@style/BtnPrimary" android:layout_width="match_parent" android:text="Guardar en el PC" />
+                <TextView android:id="@+id/ajustesMsg" style="@style/Label" android:layout_marginBottom="20dp" />
+            </LinearLayout>
+        </ScrollView>
+    </FrameLayout>
 </LinearLayout>

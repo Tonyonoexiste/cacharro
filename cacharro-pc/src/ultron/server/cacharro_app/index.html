@@ -1,0 +1,407 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cacharro</title>
+<style>
+  :root { --c: #00e5ff; --a: #ff9a1e; --bg: #05080b; --panel: #0b1117; --line: #1a2630; --text: #e6f2f5; --dim: #7d8f99; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 15px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  button, input, select { font: inherit; color: inherit; }
+
+  /* ---- pestañas a la izquierda (se esconden para dejar solo la esfera) ---- */
+  #rail { position: fixed; inset: 0 auto 0 0; width: 76px; z-index: 5; display: flex; flex-direction: column;
+    align-items: center; gap: 6px; padding: 14px 0; background: linear-gradient(90deg, #070c10ee, #070c1000);
+    transform: translateX(-80px); transition: transform .25s ease; }
+  body.rail #rail, body:not(.tab-esfera) #rail { transform: none; background: var(--panel); border-right: 1px solid var(--line); }
+  #rail .logo { width: 34px; height: 34px; margin-bottom: 12px; border-radius: 50%;
+    background: radial-gradient(circle, #fff 0 12%, var(--c) 35%, transparent 70%); box-shadow: 0 0 14px var(--c); }
+  #rail button { width: 62px; padding: 8px 0 6px; border: 0; border-radius: 12px; background: none; cursor: pointer;
+    color: var(--dim); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
+  #rail button span { font-size: 21px; line-height: 1; filter: grayscale(.4); }
+  #rail button:hover { background: #ffffff0d; color: var(--text); }
+  #rail button.on { color: var(--c); background: color-mix(in srgb, var(--c) 14%, transparent); }
+  #rail button.on span { filter: none; }
+  #menu { position: fixed; top: 14px; left: 14px; z-index: 4; width: 38px; height: 38px; border-radius: 10px;
+    border: 1px solid var(--line); background: #0b111799; cursor: pointer; color: var(--dim); font-size: 18px; }
+  body.rail #menu, body:not(.tab-esfera) #menu { display: none; }
+
+  main { position: absolute; inset: 0; }
+  body:not(.tab-esfera) main { left: 76px; }
+  .tab { position: absolute; inset: 0; display: none; }
+  .tab.on { display: block; }
+
+  /* ---- esfera ---- */
+  #t-esfera canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+  #sub { position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%); width: min(760px, 86vw);
+    text-align: center; pointer-events: none; }
+  #estado { color: var(--c); letter-spacing: .28em; text-transform: uppercase; font-size: 12px; opacity: .85; }
+  #dijiste { color: var(--dim); margin-top: 8px; min-height: 1.4em; }
+  #respuesta { font-size: 19px; margin-top: 4px; min-height: 1.5em; text-shadow: 0 0 18px #000; }
+  #nombre { position: absolute; top: 4vh; left: 50%; transform: translateX(-50%); letter-spacing: .5em;
+    font-weight: 600; font-size: 13px; color: var(--c); opacity: .7; pointer-events: none; }
+
+  /* ---- páginas ---- */
+  .page { height: 100%; overflow: auto; padding: 32px 40px; }
+  h1 { font-size: 22px; margin: 0 0 18px; font-weight: 600; }
+  h2 { font-size: 14px; color: var(--c); text-transform: uppercase; letter-spacing: .14em; margin: 0 0 12px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px;
+    margin-bottom: 16px; max-width: 720px; }
+  label { display: block; color: var(--dim); font-size: 13px; margin: 10px 0 5px; }
+  input[type=text], input[type=password], input[type=email], select { width: 100%; padding: 9px 12px;
+    background: #060a0e; border: 1px solid var(--line); border-radius: 9px; outline: none; }
+  input:focus, select:focus { border-color: var(--c); }
+  .row { display: flex; gap: 10px; align-items: center; }
+  .btn { padding: 9px 16px; border-radius: 9px; border: 1px solid var(--line); background: #ffffff0a; cursor: pointer; }
+  .btn.p { background: var(--c); color: #001014; border-color: var(--c); font-weight: 600; }
+  .hint { color: var(--dim); font-size: 12.5px; margin-top: 6px; }
+  .hint a { color: var(--c); }
+  .ok { color: #4ee08a; } .err { color: #ff6b6b; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .seg button { border: 0; padding: 9px 16px; background: none; cursor: pointer; color: var(--dim); }
+  .seg button.on { background: var(--c); color: #001014; font-weight: 600; }
+  code { background: #060a0e; border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; font-size: 14px; }
+
+  /* chat */
+  #t-chat .page { display: flex; flex-direction: column; padding-bottom: 20px; }
+  #msgs { flex: 1; overflow: auto; display: flex; flex-direction: column; gap: 10px; padding: 4px 4px 12px; max-width: 820px; }
+  .b { max-width: 78%; padding: 10px 14px; border-radius: 14px; white-space: pre-wrap; }
+  .b.tu { align-self: flex-end; background: color-mix(in srgb, var(--c) 18%, #0b1117); border: 1px solid color-mix(in srgb, var(--c) 35%, transparent); }
+  .b.ca { align-self: flex-start; background: var(--panel); border: 1px solid var(--line); }
+  .b small { display: block; color: var(--dim); font-size: 11px; margin-bottom: 2px; }
+  #chatform { display: flex; gap: 10px; max-width: 820px; }
+  #chatform input { flex: 1; padding: 12px 14px; }
+
+  /* color */
+  .sw { display: flex; flex-wrap: wrap; gap: 12px; }
+  .sw button { width: 92px; height: 92px; border-radius: 16px; border: 2px solid var(--line); background: #060a0e;
+    cursor: pointer; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px;
+    color: var(--dim); font-size: 12px; }
+  .sw button i { width: 34px; height: 34px; border-radius: 50%; }
+  .sw button.on { border-color: var(--c); color: var(--text); }
+  #mini { width: 230px; height: 230px; float: right; margin: -8px 0 0 16px; }
+  input[type=color] { width: 48px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: none; padding: 2px; }
+  input[type=range] { width: 260px; accent-color: var(--c); }
+</style>
+</head>
+<body class="tab-esfera">
+
+<button id="menu" title="Menú">☰</button>
+<nav id="rail">
+  <div class="logo"></div>
+  <button data-tab="esfera" class="on"><span>◉</span>Esfera</button>
+  <button data-tab="chat"><span>💬</span>Chat</button>
+  <button data-tab="color"><span>🎨</span>Color</button>
+  <button data-tab="ajustes"><span>⚙️</span>Ajustes</button>
+  <button data-tab="movil"><span>📱</span>Móvil</button>
+</nav>
+
+<main>
+  <section class="tab on" id="t-esfera">
+    <canvas id="esfera"></canvas>
+    <div id="nombre">CACHARRO</div>
+    <div id="sub">
+      <div id="estado">Conectando…</div>
+      <div id="dijiste"></div>
+      <div id="respuesta"></div>
+    </div>
+  </section>
+
+  <section class="tab" id="t-chat"><div class="page">
+    <h1>Habla con Cacharro por escrito</h1>
+    <div id="msgs"></div>
+    <form id="chatform"><input id="chatin" type="text" placeholder="Escribe una orden… (p. ej. ¿qué tiempo hace en Madrid?)" autocomplete="off"><button class="btn p">Enviar</button></form>
+  </div></section>
+
+  <section class="tab" id="t-color"><div class="page">
+    <h1>Color de Cacharro</h1>
+    <div class="card"><canvas id="mini"></canvas>
+      <h2>Elige un color</h2>
+      <div class="sw" id="swatches"></div>
+      <label>O uno a tu gusto</label>
+      <div class="row"><input type="color" id="cpick"> <span class="hint">color principal</span>
+        <input type="color" id="apick"> <span class="hint">color al pensar</span></div>
+      <p class="hint">Cambia a la vez la esfera, la bola flotante del escritorio y la app del móvil.</p>
+    </div>
+  </div></section>
+
+  <section class="tab" id="t-ajustes"><div class="page">
+    <h1>Ajustes</h1>
+    <div class="card">
+      <h2>Cerebro (IA)</h2>
+      <div class="seg" id="prov"><button data-p="gemini">Google Gemini</button><button data-p="nvidia">NVIDIA</button></div>
+      <label>Clave de Gemini <span id="hint-gemini"></span></label>
+      <input type="password" id="k-gemini" placeholder="Pega la clave para cambiarla (déjalo vacío para mantenerla)">
+      <div class="hint">Gratis en <a href="https://aistudio.google.com/apikey" target="_blank">aistudio.google.com/apikey</a></div>
+      <label>Clave de NVIDIA <span id="hint-nvidia"></span></label>
+      <input type="password" id="k-nvidia" placeholder="nvapi-…">
+      <div class="hint">Gratis en <a href="https://build.nvidia.com" target="_blank">build.nvidia.com</a> → Get API Key. Gemini usa mejor las herramientas.</div>
+    </div>
+    <div class="card">
+      <h2>Gmail</h2>
+      <label>Tu dirección de Gmail</label>
+      <input type="email" id="gmail" placeholder="tucorreo@gmail.com">
+      <label>Contraseña de aplicación <span id="hint-gmail"></span></label>
+      <input type="password" id="gmailpw" placeholder="16 letras (no es tu contraseña normal)">
+      <div class="hint">Créala en <a href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a> (necesitas la verificación en dos pasos). Cacharro puede leer tus correos y preparar borradores; antes de enviar siempre te pregunta.</div>
+    </div>
+    <div class="card">
+      <h2>Voz</h2>
+      <label>Voz de Cacharro</label>
+      <select id="voz"></select>
+      <label>Efecto robótico: <b id="fxv"></b></label>
+      <input type="range" id="fx" min="0" max="1.5" step="0.1">
+    </div>
+    <div class="card">
+      <h2>Telegram (opcional)</h2>
+      <label>Token del bot <span id="hint-tg"></span></label>
+      <input type="password" id="tg" placeholder="Te lo da @BotFather en Telegram">
+      <div class="hint">Para hablarle a Cacharro por Telegram. Se aplica al reiniciar Cacharro.</div>
+    </div>
+    <div class="row" style="max-width:720px"><button class="btn p" id="guardar">Guardar</button><span id="guardado" class="hint"></span></div>
+    <p></p>
+  </div></section>
+
+  <section class="tab" id="t-movil"><div class="page">
+    <h1>App del móvil</h1>
+    <div class="card" id="movilcard">
+      <h2>Escribe esto en la app Cacharro</h2>
+      <label>Dirección</label><div id="dirs"></div>
+      <label>Clave</label><div><code id="clave">…</code></div>
+      <p class="hint">Fuera de casa: instala <a href="https://tailscale.com/download" target="_blank">Tailscale</a> en este PC y en el móvil con la misma cuenta y usa su dirección. Nunca abras el puerto en el router.</p>
+    </div>
+  </div></section>
+</main>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const api = async (path, opt = {}) => {
+  const r = await fetch(path, { ...opt, headers: { "Content-Type": "application/json", ...(opt.headers || {}) } });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(d.detail || ("Error " + r.status));
+  return d;
+};
+
+/* ============================ LA ESFERA ============================
+   Anillo de marcas, arcos que giran, anillo de puntos, esfera geodésica
+   en alambre que gira en 3D y un núcleo que brilla según el estado. */
+function geodesic() {
+  const t = (1 + Math.sqrt(5)) / 2;
+  let v = [[-1,t,0],[1,t,0],[-1,-t,0],[1,-t,0],[0,-1,t],[0,1,t],[0,-1,-t],[0,1,-t],[t,0,-1],[t,0,1],[-t,0,-1],[-t,0,1]];
+  const f = [[0,11,5],[0,5,1],[0,1,7],[0,7,10],[0,10,11],[1,5,9],[5,11,4],[11,10,2],[10,7,6],[7,1,8],
+             [3,9,4],[3,4,2],[3,2,6],[3,6,8],[3,8,9],[4,9,5],[2,4,11],[6,2,10],[8,6,7],[9,8,1]];
+  const norm = (p) => { const l = Math.hypot(...p); return p.map((x) => x / l); };
+  v = v.map(norm);
+  const mid = new Map(), edges = new Set();
+  const m = (a, b) => { const k = a < b ? a + "_" + b : b + "_" + a;
+    if (!mid.has(k)) { v.push(norm(v[a].map((x, i) => (x + v[b][i]) / 2))); mid.set(k, v.length - 1); } return mid.get(k); };
+  const e = (a, b) => edges.add(a < b ? a + "_" + b : b + "_" + a);
+  for (const [a, b, c] of f) { const ab = m(a, b), bc = m(b, c), ca = m(c, a);
+    for (const [x, y, z] of [[a, ab, ca], [b, bc, ab], [c, ca, bc], [ab, bc, ca]]) { e(x, y); e(y, z); e(z, x); } }
+  return { v, e: [...edges].map((k) => k.split("_").map(Number)) };
+}
+const GEO = geodesic();
+const STATES = {
+  idle:     { k: 1.0, e: 0.30, txt: "Di «oye cacharro»" },
+  follow:   { k: 1.4, e: 0.55, txt: "Te escucho…" },
+  hearing:  { k: 1.6, e: 0.75, txt: "Te escucho…" },
+  thinking: { k: 3.2, e: 0.60, txt: "Pensando…" },
+  speaking: { k: 1.8, e: 0.70, txt: "Hablando" },
+  paused:   { k: 0.4, e: 0.12, txt: "Micrófono apagado" },
+  starting: { k: 0.6, e: 0.20, txt: "Arrancando…" },
+  error:    { k: 0.5, e: 0.25, txt: "Problema con el micrófono" },
+};
+const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
+const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
+
+class Sphere {
+  constructor(canvas, opts = {}) { this.c = canvas; this.x = canvas.getContext("2d"); this.state = "idle";
+    this.col = hexRgb("#00e5ff"); this.acc = hexRgb("#ff9a1e"); this.cur = this.col; this.e = 0.3; this.k = 1;
+    this.ph = 0; this.last = performance.now(); this.bg = opts.bg !== false;
+    this.stars = Array.from({ length: 40 }, () => [Math.random() * 6.283, 0.45 + Math.random() * 0.5, 0.2 + Math.random(), Math.random()]);
+    const loop = (now) => { this.draw(now); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+  setColors(c, a) { this.col = hexRgb(c); this.acc = hexRgb(a); }
+  draw(now) {
+    const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; const t = now / 1000;
+    const st = STATES[this.state] || STATES.idle;
+    this.k += (st.k - this.k) * dt * 2; this.ph += dt * this.k;
+    let target = st.e;
+    if (this.state === "speaking") target = 0.55 + 0.45 * Math.abs(Math.sin(t * 9) * Math.sin(t * 3.7 + 1));
+    if (this.state === "idle") target = 0.28 + 0.08 * Math.sin(t * 1.3);
+    this.e += (target - this.e) * Math.min(1, dt * 8);
+    const want = this.state === "thinking" ? this.acc : (this.state === "paused" || this.state === "starting") ? [120, 130, 140] : this.col;
+    this.cur = mix(this.cur, want, Math.min(1, dt * 4));
+    const C = this.cur, A = this.state === "thinking" ? this.col : this.acc;
+
+    const dpr = window.devicePixelRatio || 1, W = this.c.clientWidth, H = this.c.clientHeight;
+    if (this.c.width !== Math.round(W * dpr)) { this.c.width = Math.round(W * dpr); this.c.height = Math.round(H * dpr); }
+    const g = this.x; g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+    const cx = W / 2, cy = H / 2 - (this.bg ? H * 0.04 : 0), R = Math.min(W, H) * (this.bg ? 0.36 : 0.47);
+    if (this.bg) { const v = g.createRadialGradient(cx, cy, R * 0.2, cx, cy, Math.max(W, H) * 0.75);
+      v.addColorStop(0, rgba(C, 0.10)); v.addColorStop(0.5, rgba(C, 0.03)); v.addColorStop(1, "rgba(0,0,0,0)");
+      g.fillStyle = v; g.fillRect(0, 0, W, H); }
+    g.lineCap = "round";
+
+    // 1. anillo de marcas (como una esfera de reloj)
+    const r1 = R * 1.0, rot1 = this.ph * 0.05;
+    for (let i = 0; i < 120; i++) { const a = rot1 + i * Math.PI / 60, big = i % 10 === 0, l = R * (big ? 0.075 : 0.035);
+      g.strokeStyle = rgba(C, big ? 0.75 : 0.32); g.lineWidth = big ? 2 : 1; g.beginPath();
+      g.moveTo(cx + Math.cos(a) * r1, cy + Math.sin(a) * r1); g.lineTo(cx + Math.cos(a) * (r1 - l), cy + Math.sin(a) * (r1 - l)); g.stroke(); }
+
+    // 2. arcos gruesos que giran al revés, con brillo
+    const r2 = R * 0.87, rot2 = -this.ph * 0.16;
+    g.save(); g.shadowColor = rgba(C, 0.9); g.shadowBlur = R * 0.06 * (0.6 + this.e);
+    g.lineWidth = R * 0.05; g.strokeStyle = rgba(C, 0.55 + 0.4 * this.e); g.lineCap = "butt";
+    for (let i = 0; i < 6; i++) { const a = rot2 + i * Math.PI / 3; g.beginPath(); g.arc(cx, cy, r2, a, a + Math.PI / 3 * 0.68); g.stroke(); }
+    g.restore();
+    g.strokeStyle = rgba(C, 0.25); g.lineWidth = 1; g.beginPath(); g.arc(cx, cy, R * 0.81, 0, 7); g.stroke();
+    // arco de acento que corre más rápido al pensar
+    g.save(); g.strokeStyle = rgba(A, 0.25 + 0.5 * (this.state === "thinking" ? 1 : this.e * 0.4)); g.lineWidth = R * 0.012;
+    const ra = this.ph * 0.9; g.beginPath(); g.arc(cx, cy, R * 0.93, ra, ra + 0.9); g.stroke(); g.restore();
+
+    // 3. anillo de puntos
+    const r3 = R * 0.75, rot3 = this.ph * 0.1;
+    for (let i = 0; i < 72; i++) { const a = rot3 + i * Math.PI / 36; g.fillStyle = rgba(C, i % 3 ? 0.25 : 0.65);
+      g.beginPath(); g.arc(cx + Math.cos(a) * r3, cy + Math.sin(a) * r3, R * (i % 3 ? 0.005 : 0.008), 0, 7); g.fill(); }
+
+    // 4. resplandor del núcleo (detrás de la red)
+    const gr = R * (0.55 + 0.25 * this.e), glow = g.createRadialGradient(cx, cy, 0, cx, cy, gr * 1.3);
+    glow.addColorStop(0, rgba(C, 0.55 * this.e + 0.15)); glow.addColorStop(0.5, rgba(C, 0.12 * this.e)); glow.addColorStop(1, rgba(C, 0));
+    g.fillStyle = glow; g.beginPath(); g.arc(cx, cy, gr * 1.3, 0, 7); g.fill();
+
+    // 5. esfera geodésica de alambre girando en 3D
+    const rs = R * 0.62 * (1 + 0.03 * this.e), ay = this.ph * 0.28, ax = 0.42 + 0.12 * Math.sin(t * 0.25);
+    const sy = Math.sin(ay), cyy = Math.cos(ay), sx = Math.sin(ax), cxx = Math.cos(ax);
+    const P = GEO.v.map(([x, y, z]) => { const x1 = x * cyy + z * sy, z1 = -x * sy + z * cyy;
+      const y2 = y * cxx - z1 * sx, z2 = y * sx + z1 * cxx; return [cx + x1 * rs, cy + y2 * rs, z2]; });
+    g.lineWidth = Math.max(0.7, R * 0.004);
+    for (const [a, b] of GEO.e) { const z = (P[a][2] + P[b][2]) / 2, d = (z + 1) / 2;
+      g.strokeStyle = rgba(C, 0.07 + 0.5 * d * d); g.beginPath(); g.moveTo(P[a][0], P[a][1]); g.lineTo(P[b][0], P[b][1]); g.stroke(); }
+    for (let i = 0; i < P.length; i++) { const [x, y, z] = P[i], d = (z + 1) / 2;
+      const tw = 0.5 + 0.5 * Math.sin(t * 3 + i * 1.7); g.fillStyle = rgba(mix(C, [255, 255, 255], 0.5 * d), 0.15 + 0.85 * d * (0.6 + 0.4 * tw));
+      g.beginPath(); g.arc(x, y, R * (0.006 + 0.01 * d), 0, 7); g.fill(); }
+
+    // 6. núcleo blanco que late
+    const rc = R * (0.09 + 0.13 * this.e), core = g.createRadialGradient(cx, cy, 0, cx, cy, rc * 2.4);
+    core.addColorStop(0, "rgba(255,255,255,1)"); core.addColorStop(0.25, rgba(mix(C, [255, 255, 255], 0.6), 0.9));
+    core.addColorStop(0.6, rgba(C, 0.35)); core.addColorStop(1, rgba(C, 0));
+    g.fillStyle = core; g.beginPath(); g.arc(cx, cy, rc * 2.4, 0, 7); g.fill();
+
+    // 7. chispas que orbitan
+    for (const s of this.stars) { s[0] += dt * this.k * 0.15 * s[2]; const rr = R * s[1], a = s[0];
+      g.fillStyle = rgba(C, 0.25 + 0.45 * Math.abs(Math.sin(t * 2 + s[3] * 9)));
+      g.beginPath(); g.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.92, R * 0.006, 0, 7); g.fill(); }
+  }
+}
+
+/* ============================ LA APP ============================ */
+const sphere = new Sphere($("#esfera"));
+const mini = new Sphere($("#mini"), { bg: false });
+let LOOK = { color: "", acento: "" }, AJ = null;
+
+function applyColors(c, a) {
+  LOOK = { color: c, acento: a }; sphere.setColors(c, a); mini.setColors(c, a);
+  document.documentElement.style.setProperty("--c", c); document.documentElement.style.setProperty("--a", a);
+  $("#cpick").value = c; $("#apick").value = a;
+  document.querySelectorAll("#swatches button").forEach((b) => b.classList.toggle("on", b.dataset.c === c));
+}
+
+// pestañas
+function tab(name) {
+  document.querySelectorAll(".tab").forEach((s) => s.classList.toggle("on", s.id === "t-" + name));
+  document.querySelectorAll("#rail button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+  document.body.className = "tab-" + name;
+  if (name === "chat") loadChat();
+  if (name === "ajustes" || name === "movil") loadAjustes();
+  if (name === "color") mini.state = "speaking";
+}
+document.querySelectorAll("#rail button").forEach((b) => b.onclick = () => tab(b.dataset.tab));
+$("#menu").onclick = () => document.body.classList.add("rail");
+let hideT; document.addEventListener("mousemove", (e) => {
+  if (!document.body.classList.contains("tab-esfera")) return;
+  if (e.clientX < 60) document.body.classList.add("rail");
+  clearTimeout(hideT); hideT = setTimeout(() => { if (e.clientX > 90) document.body.classList.remove("rail"); }, 2500);
+});
+
+// la esfera: estado y subtítulos
+$("#esfera").onclick = async () => { try { await api("/api/cacharro/escuchar", { method: "POST", body: "{}" }); sphere.state = "follow"; } catch {} };
+let lastAt = 0;
+async function poll() {
+  try {
+    const d = await api("/api/cacharro/estado");
+    sphere.state = d.estado; $("#estado").textContent = (STATES[d.estado] || STATES.idle).txt;
+    if (d.color !== LOOK.color || d.acento !== LOOK.acento) applyColors(d.color, d.acento);
+    if (d.ultimo.at !== lastAt) { lastAt = d.ultimo.at;
+      $("#dijiste").textContent = d.ultimo.tu ? "«" + d.ultimo.tu + "»" : ""; $("#respuesta").textContent = d.ultimo.cacharro; }
+    if (Date.now() / 1000 - d.ultimo.at > 90) { $("#dijiste").textContent = ""; $("#respuesta").textContent = ""; }
+  } catch { $("#estado").textContent = "Sin conexión con Cacharro"; sphere.state = "paused"; }
+}
+setInterval(poll, 700); poll();
+
+// chat
+function bubble(quien, texto, de) {
+  const b = document.createElement("div"); b.className = "b " + quien;
+  if (de) { const s = document.createElement("small"); s.textContent = de; b.appendChild(s); }
+  b.appendChild(document.createTextNode(texto)); $("#msgs").appendChild(b); $("#msgs").scrollTop = 1e9; return b;
+}
+async function loadChat() {
+  const d = await api("/api/cacharro/historial").catch(() => ({ mensajes: [] }));
+  $("#msgs").innerHTML = "";
+  const de = { voz: "🎙️ por voz", movil: "📱 desde el móvil", pc: "", voz_: "" };
+  for (const m of d.mensajes) { if (m.tu) bubble("tu", m.tu, de[m.de] || ""); if (m.cacharro) bubble("ca", m.cacharro); }
+  if (!d.mensajes.length) bubble("ca", "¡Hola! Escríbeme lo que necesites.");
+}
+$("#chatform").onsubmit = async (e) => {
+  e.preventDefault(); const t = $("#chatin").value.trim(); if (!t) return; $("#chatin").value = "";
+  bubble("tu", t); const w = bubble("ca", "…");
+  try { const d = await api("/api/chat", { method: "POST", body: JSON.stringify({ text: t }) }); w.textContent = d.reply; }
+  catch (err) { w.textContent = "No he podido: " + err.message; }
+};
+
+// color
+const PALETAS = [["Cian", "#00e5ff", "#ff9a1e"], ["Rojo", "#ff2a1f", "#ff9a1e"], ["Azul", "#2f7bff", "#00e5ff"],
+  ["Verde", "#1eff8c", "#ffd21e"], ["Morado", "#b44bff", "#ff4fd8"], ["Naranja", "#ff8a1e", "#ffd21e"],
+  ["Dorado", "#ffc21e", "#ff6a1e"], ["Rosa", "#ff4fa3", "#8a5cff"], ["Blanco", "#dfe9f0", "#00e5ff"]];
+for (const [n, c, a] of PALETAS) { const b = document.createElement("button"); b.dataset.c = c;
+  b.innerHTML = `<i style="background:radial-gradient(circle,#fff 0 15%,${c} 45%,${c}00 72%);box-shadow:0 0 12px ${c}"></i>${n}`;
+  b.onclick = () => saveColor(c, a); $("#swatches").appendChild(b); }
+async function saveColor(c, a) { applyColors(c, a); try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ color: c, acento: a }) }); } catch {} }
+$("#cpick").onchange = () => saveColor($("#cpick").value, LOOK.acento);
+$("#apick").onchange = () => saveColor(LOOK.color, $("#apick").value);
+
+// ajustes
+let prov = "gemini";
+function setProv(p) { prov = p; document.querySelectorAll("#prov button").forEach((b) => b.classList.toggle("on", b.dataset.p === p)); }
+document.querySelectorAll("#prov button").forEach((b) => b.onclick = () => setProv(b.dataset.p));
+$("#fx").oninput = () => $("#fxv").textContent = Number($("#fx").value).toFixed(1);
+async function loadAjustes() {
+  try { AJ = await api("/api/cacharro/ajustes"); } catch (e) { $("#guardado").textContent = e.message; return; }
+  setProv(AJ.proveedor);
+  $("#hint-gemini").textContent = AJ.claves.gemini ? "(guardada " + AJ.claves.gemini + ")" : "(sin clave)";
+  $("#hint-nvidia").textContent = AJ.claves.nvidia ? "(guardada " + AJ.claves.nvidia + ")" : "(sin clave)";
+  $("#hint-gmail").textContent = AJ.gmail_clave ? "(guardada)" : "";
+  $("#hint-tg").textContent = AJ.telegram ? "(guardado " + AJ.telegram + ")" : "";
+  $("#gmail").value = AJ.gmail || "";
+  $("#voz").innerHTML = Object.entries(AJ.voces).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  $("#voz").value = AJ.voz; $("#fx").value = AJ.fx; $("#fxv").textContent = Number(AJ.fx).toFixed(1);
+  if (AJ.movil) { $("#clave").textContent = AJ.movil.clave;
+    $("#dirs").innerHTML = AJ.movil.direcciones.map((d) => `<div><code>${d.dir}</code> <span class="hint">${d.tipo}</span></div>`).join("") || "<span class='hint'>No encuentro la IP de este PC</span>"; }
+  else $("#movilcard").innerHTML = "<p class='hint'>La clave del móvil solo se ve desde el propio PC.</p>";
+}
+$("#guardar").onclick = async () => {
+  const body = { proveedor: prov, clave_gemini: $("#k-gemini").value, clave_nvidia: $("#k-nvidia").value,
+    gmail: $("#gmail").value, gmail_clave: $("#gmailpw").value, telegram: $("#tg").value,
+    voz: $("#voz").value, fx: Number($("#fx").value) };
+  const msg = $("#guardado"); msg.className = "hint"; msg.textContent = "Guardando…";
+  try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify(body) });
+    ["#k-gemini", "#k-nvidia", "#gmailpw", "#tg"].forEach((s) => $(s).value = "");
+    await loadAjustes(); msg.className = "hint ok"; msg.textContent = "✓ Guardado"; }
+  catch (e) { msg.className = "hint err"; msg.textContent = "✗ " + e.message; }
+};
+</script>
+</body>
+</html>

@@ -1,48 +1,189 @@
-"""Cacharro: the small API the Cacharro Android app talks to.
+"""Cacharro: the API behind the Cacharro apps (PC window and Android).
 
-GET  /api/ping           -> {"ok": true, "name": "Cacharro"}
-POST /api/chat {"text"}  -> {"reply": "..."}
+GET  /cacharro                 the PC app (sphere + tabs), this PC only
+GET  /api/ping                 {"ok": true, "name": "Cacharro"}
+POST /api/chat {"text"}        {"reply": "..."}
+GET  /api/cacharro/estado      voice state, last exchange and colours (for the sphere)
+POST /api/cacharro/escuchar    ask the PC to listen now (no wake word)
+GET  /api/cacharro/ajustes     settings, secrets masked
+PUT  /api/cacharro/ajustes     change settings (AI provider and key, Gmail, colour, voice)
+GET  /api/cacharro/desktop     what the tray app applies (colour, voice, listen request)
 
-From another device the request needs the phone key (X-Cacharro-Token or
-X-Ultron-Phone); phone_link.guard_middleware checks it before this runs, and
-it also checks the caller's real IP, so a spoofed Host header is not enough.
-On this PC, a browser page from another site can't drive it: a foreign Origin
-is refused and the body must be JSON (which forces a CORS preflight).
+From another device every request needs the phone key (X-Cacharro-Token or
+X-Ultron-Phone): phone_link.guard_middleware checks it, looking at the
+caller's real IP, before anything here runs. On this PC a page from another
+site can't drive it: a foreign Origin is refused and writes must be JSON.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import os
+import re
+import socket
+import subprocess
 import threading
 import time
+from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
+APP_DIR = Path(__file__).with_name("cacharro_app")
 IDLE_RESET_S = 600  # a new conversation after 10 minutes of silence
 _HISTORY: list[dict[str, Any]] = []
 _LAST = {"at": 0.0}
 _LOCK = threading.Lock()
+_LISTEN = {"at": 0.0}
+_EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
+_LOG: list[dict[str, Any]] = []
+
+DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.5}
+VOCES = {
+    "es-ES-AlvaroNeural": "Álvaro (España)",
+    "es-ES-ElviraNeural": "Elvira (España)",
+    "es-MX-JorgeNeural": "Jorge (México)",
+    "es-MX-DaliaNeural": "Dalia (México)",
+    "es-AR-TomasNeural": "Tomás (Argentina)",
+    "es-CO-GonzaloNeural": "Gonzalo (Colombia)",
+}
+PROVEEDORES = {"gemini": "GEMINI_API_KEY", "nvidia": "NVIDIA_API_KEY"}
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
-class _Chat(BaseModel):
-    text: str = Field(..., min_length=1, max_length=2000)
+def _home() -> Path:
+    from ultron.core.paths import get_config_dir
+
+    return get_config_dir()
+
+
+# -- stored settings ----------------------------------------------------------------
+
+
+def look() -> dict[str, Any]:
+    """Colour, voice and robot effect (cacharro.json, shared by PC and phone)."""
+    try:
+        d = json.loads((_home() / "cacharro.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        d = {}
+    return {**DEFAULTS, **{k: v for k, v in d.items() if k in DEFAULTS}}
+
+
+def _save_look(d: dict[str, Any]) -> None:
+    p = _home() / "cacharro.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d, indent=1), encoding="utf-8")
+
+
+def _keys_file() -> Path:
+    return _home() / "cloud-keys.env"
+
+
+def _read_keys() -> dict[str, str]:
+    out: dict[str, str] = {}
+    try:
+        for line in _keys_file().read_text(encoding="utf-8-sig").splitlines():
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                k, v = line.split("=", 1)
+                out[k.strip()] = v.strip()
+    except OSError:
+        pass
+    return out
+
+
+def _write_keys(changes: dict[str, str]) -> None:
+    """Update cloud-keys.env in place (comments and other keys kept) and this process."""
+    p = _keys_file()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        lines = p.read_text(encoding="utf-8-sig").splitlines()
+    except OSError:
+        lines = []
+    left = dict(changes)
+    for i, line in enumerate(lines):
+        k = line.split("=", 1)[0].strip()
+        if "=" in line and not line.lstrip().startswith("#") and k in left:
+            lines[i] = f"{k}={left.pop(k)}"
+    lines += [f"{k}={v}" for k, v in left.items()]
+    p.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    for k, v in changes.items():
+        if v:
+            os.environ[k] = v
+        else:
+            os.environ.pop(k, None)
+
+
+def _value(name: str) -> str:
+    return os.environ.get(name) or _read_keys().get(name, "")
+
+
+def _hint(secret: str) -> str:
+    return f"…{secret[-4:]}" if secret else ""
+
+
+def _is_local(request: Request) -> bool:
+    from ultron import phone_link
+
+    client = request.client.host if request.client else ""
+    return phone_link.is_local(request.headers) and client in ("127.0.0.1", "::1", "testclient")
+
+
+def _addresses() -> list[dict[str, str]]:
+    port = os.environ.get("ULTRON_API_PORT", "8765")
+    out = []
+    try:
+        ip = subprocess.run(
+            ["tailscale", "ip", "-4"], capture_output=True, text=True, timeout=4,
+            creationflags=NOWIN,
+        ).stdout.split()
+        out += [{"dir": f"{i}:{port}", "tipo": "Tailscale (desde cualquier sitio)"} for i in ip[:1]]
+    except Exception:
+        pass
+    try:
+        for i in socket.gethostbyname_ex(socket.gethostname())[2]:
+            if not i.startswith(("127.", "169.254.", "100.")):
+                out.append({"dir": f"{i}:{port}", "tipo": "wifi de casa"})
+    except OSError:
+        pass
+    return out
+
+
+# -- guards ------------------------------------------------------------------------------
 
 
 def _guard(request: Request, json_body: bool = False) -> None:
     from ultron.server.ultron_brain import _ALLOWED_ORIGINS
 
     origin = request.headers.get("origin")
-    if origin is not None and origin not in _ALLOWED_ORIGINS:
+    if origin is not None and origin not in _ALLOWED_ORIGINS and not _own_origin(request, origin):
         raise HTTPException(status_code=403, detail="Origin not allowed")
     if json_body and not request.headers.get("content-type", "").lower().startswith(
         "application/json"
     ):
         raise HTTPException(status_code=415, detail="JSON required")
+
+
+def _own_origin(request: Request, origin: str) -> bool:
+    """The Cacharro window itself (http://127.0.0.1:PORT/cacharro) sends its own origin."""
+    host = request.headers.get("host", "")
+    return _is_local(request) and origin in (f"http://{host}",)
+
+
+# -- the PC app ----------------------------------------------------------------------------
+
+
+@router.get("/cacharro", include_in_schema=False)
+def app_page(request: Request) -> FileResponse:
+    _guard(request)
+    return FileResponse(APP_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/ping")
@@ -51,25 +192,155 @@ def ping(request: Request) -> dict[str, Any]:
     return {"ok": True, "name": "Cacharro"}
 
 
+# -- conversation ---------------------------------------------------------------------------
+
+
+class _Chat(BaseModel):
+    text: str = Field(..., min_length=1, max_length=2000)
+
+
+def registrar(quien: str, tu: str, cacharro: str) -> None:
+    """Remember an exchange (voice, phone or text) for the sphere's subtitles and the chat tab."""
+    tu, cacharro = (tu or "").strip(), (cacharro or "").strip()
+    if not (tu or cacharro):
+        return
+    now = time.time()
+    _EXCHANGE.update(tu=tu, cacharro=cacharro, at=now)
+    _LOG.append({"de": quien, "tu": tu, "cacharro": cacharro, "at": now})
+    del _LOG[:-60]
+
+
 @router.post("/api/chat")
 def chat(req: _Chat, request: Request) -> dict[str, str]:
     _guard(request, json_body=True)
     from ultron.server import assistant_tools
     from ultron.server.ultron_brain import reply
 
-    with _LOCK:  # one phone request at a time keeps the history in order
+    quien = "pc" if _is_local(request) else "movil"
+    with _LOCK:  # one request at a time keeps the history in order
         if time.time() - _LAST["at"] > IDLE_RESET_S:
             _HISTORY.clear()
         _HISTORY.append({"role": "user", "content": req.text.strip()})
         try:
-            text, _pending = reply("movil", _HISTORY[-12:])
+            text, _pending = reply("texto", _HISTORY[-12:])
         except Exception:
-            logger.exception("Cacharro phone request failed")
+            logger.exception("Cacharro text request failed")
             _HISTORY.pop()
             return {"reply": "Perdona, ahora mismo no consigo pensar. Inténtalo otra vez."}
         text = (text or "").strip() or "Hecho."
         _HISTORY.append({"role": "assistant", "content": text})
         _LAST["at"] = time.time()
     assistant_tools.remember_said(text)
-    logger.info("📱 %s -> %s", req.text[:80], text[:80])
+    registrar(quien, req.text, text)
+    logger.info("%s %s -> %s", "📱" if quien == "movil" else "⌨️", req.text[:80], text[:80])
     return {"reply": text}
+
+
+@router.get("/api/cacharro/estado")
+def estado(request: Request) -> dict[str, Any]:
+    _guard(request)
+    from ultron.server import sentinel_mode
+
+    lk = look()
+    return {
+        "estado": sentinel_mode.presence().get("state", "idle"),
+        "ultimo": dict(_EXCHANGE),
+        "color": lk["color"],
+        "acento": lk["acento"],
+    }
+
+
+@router.get("/api/cacharro/historial")
+def historial(request: Request) -> dict[str, Any]:
+    _guard(request)
+    return {"mensajes": _LOG[-40:]}
+
+
+@router.post("/api/cacharro/escuchar")
+def escuchar(request: Request) -> dict[str, bool]:
+    _guard(request, json_body=True)
+    _LISTEN["at"] = time.time()
+    return {"ok": True}
+
+
+@router.get("/api/cacharro/desktop")
+def desktop(request: Request) -> dict[str, Any]:
+    _guard(request)
+    return {**look(), "escuchar_at": _LISTEN["at"]}
+
+
+# -- settings ---------------------------------------------------------------------------------
+
+
+@router.get("/api/cacharro/ajustes")
+def ajustes(request: Request) -> dict[str, Any]:
+    _guard(request)
+    prov = os.environ.get("ULTRON_PROVIDER", "gemini").strip().lower() or "gemini"
+    out: dict[str, Any] = {
+        **look(),
+        "voces": VOCES,
+        "proveedor": prov if prov in PROVEEDORES else "gemini",
+        "claves": {p: _hint(_value(v)) for p, v in PROVEEDORES.items()},
+        "gmail": _value("GMAIL_ADDRESS"),
+        "gmail_clave": bool(_value("GMAIL_APP_PASSWORD")),
+        "telegram": _hint(_value("TELEGRAM_BOT_TOKEN")),
+        "local": _is_local(request),
+    }
+    if out["local"]:  # the phone key is shown on this PC only
+        from ultron import phone_link
+
+        out["movil"] = {"clave": phone_link.ensure_paired(), "direcciones": _addresses()}
+    return out
+
+
+class _Ajustes(BaseModel):
+    proveedor: str | None = None
+    clave_gemini: str | None = Field(None, max_length=300)
+    clave_nvidia: str | None = Field(None, max_length=300)
+    gmail: str | None = Field(None, max_length=200)
+    gmail_clave: str | None = Field(None, max_length=100)
+    telegram: str | None = Field(None, max_length=200)
+    color: str | None = None
+    acento: str | None = None
+    voz: str | None = None
+    fx: float | None = Field(None, ge=0, le=2)
+
+
+@router.put("/api/cacharro/ajustes")
+def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    keys: dict[str, str] = {}
+    if req.proveedor is not None:
+        if req.proveedor not in PROVEEDORES:
+            raise HTTPException(400, "Proveedor desconocido")
+        keys["ULTRON_PROVIDER"] = req.proveedor
+    for campo, var in (("clave_gemini", "GEMINI_API_KEY"), ("clave_nvidia", "NVIDIA_API_KEY")):
+        v = getattr(req, campo)
+        if v and v.strip():  # empty = keep the stored one
+            keys[var] = v.strip()
+    if req.gmail is not None:
+        g = req.gmail.strip()
+        if g and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", g):
+            raise HTTPException(400, "Ese correo no es válido")
+        keys["GMAIL_ADDRESS"] = g
+    if req.gmail_clave and req.gmail_clave.strip():
+        keys["GMAIL_APP_PASSWORD"] = req.gmail_clave.replace(" ", "").strip()
+    if req.telegram and req.telegram.strip():
+        keys["TELEGRAM_BOT_TOKEN"] = req.telegram.strip()
+    if keys:
+        _write_keys(keys)
+    lk = look()
+    for campo in ("color", "acento"):
+        v = getattr(req, campo)
+        if v is not None:
+            if not _HEX.match(v):
+                raise HTTPException(400, "Color no válido")
+            lk[campo] = v.lower()
+    if req.voz is not None:
+        if req.voz not in VOCES:
+            raise HTTPException(400, "Voz desconocida")
+        lk["voz"] = req.voz
+    if req.fx is not None:
+        lk["fx"] = round(req.fx, 2)
+    _save_look(lk)
+    return ajustes(request)

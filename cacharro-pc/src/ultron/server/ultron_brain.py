@@ -1974,6 +1974,7 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
         from ultron.server import assistant_tools
 
         said = ""  # each sentence is remembered as soon as it's complete
+        todo, last = "", ""  # Cacharro: the whole answer, for the app's subtitles
         try:
             messages = req.messages
             from ultron.server import vision_mode
@@ -2000,6 +2001,7 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
             for item in reply_events(req.conversation_id, messages):
                 if isinstance(item, str):
                     said += item
+                    todo += item
                     if re.search(r"[.!?।]\s*$", said):
                         assistant_tools.remember_said(said)
                         said = ""
@@ -2010,9 +2012,12 @@ def ultron_reply_stream(req: _ReplyRequest, request: Request) -> StreamingRespon
             logger.warning("Ultron stream failed: %s", exc)
             if req.events:
                 yield event_frame({"type": "error"})
-            yield " Sorry, something went wrong there."
+            yield " Perdona, algo ha fallado."
         finally:
             assistant_tools.remember_said(said)
+            from ultron.server import cacharro_api
+
+            cacharro_api.registrar("voz", str(last), todo)
 
     return StreamingResponse(
         body(),
