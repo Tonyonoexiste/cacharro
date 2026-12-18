@@ -30,6 +30,11 @@ if (-not (Test-Path $py)) { & py "-$pyver" -m venv $venv }
 & $py -m pip install --upgrade pip -q
 & $py -m pip install -e ".[server,desktop,ultron-desktop,browser]" comtypes scipy onnxruntime -q
 if ($LASTEXITCODE -ne 0) { Write-Host "Falló la instalación de dependencias." -ForegroundColor Red; exit 1 }
+# Con tarjeta NVIDIA: librerías CUDA para entender la voz con la gráfica (más rápido y preciso).
+if (Get-Command nvidia-smi -ErrorAction SilentlyContinue) {
+    Write-Host "Tarjeta NVIDIA encontrada: instalando CUDA para el reconocimiento de voz (~1 GB)"
+    & $py -m pip install nvidia-cublas-cu12 "nvidia-cudnn-cu12>=9,<10" -q
+}
 
 Paso "3/7 Cerebro: Gemini o NVIDIA"
 New-Item -ItemType Directory -Force $conf | Out-Null

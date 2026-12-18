@@ -606,6 +606,32 @@ class Ears:
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
         # Cacharro: modelos multilingües (los ".en" solo entienden inglés).
         wake = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=2)
+        self.gpu = False
+        # Cacharro: with an NVIDIA card, large-v3-turbo on the GPU (~0.6 s, far fewer
+        # mishearings than base); without one (or if CUDA fails), base on the CPU.
+        if os.environ.get("CACHARRO_GPU", "1") == "1":
+            try:
+                import glob
+                import site
+
+                for sp in site.getsitepackages():
+                    for d in glob.glob(os.path.join(sp, "nvidia", "*", "bin")):
+                        os.add_dll_directory(d)
+                        os.environ["PATH"] = d + os.pathsep + os.environ.get("PATH", "")
+                import ctranslate2
+
+                if ctranslate2.get_cuda_device_count() > 0:
+                    stt = WhisperModel(
+                        os.environ.get("ULTRON_DESKTOP_STT_GPU", "large-v3-turbo"),
+                        device="cuda",
+                        compute_type="float16",
+                    )
+                    stt.transcribe(np.zeros(16000, np.float32), language=LANG)  # loads the CUDA libraries now
+                    self.gpu = True
+                    log.info("Speech recognition on the GPU")
+                    return wake, stt
+            except Exception:
+                log.warning("GPU speech recognition unavailable; using the CPU", exc_info=True)
         stt = WhisperModel(
             os.environ.get("ULTRON_DESKTOP_STT", "base"),
             device="cpu",
@@ -711,7 +737,8 @@ class Ears:
                 )
                 frames = [*pre, *frames]
                 pre.clear()
-                heard = self.burst_text(wake, audio)
+                # with the GPU, the big model also checks for "Cacharro" (tiny misheard it often)
+                heard = self.burst_text(stt if getattr(self, "gpu", False) else wake, audio)
                 m = _WAKE_ANY.search(heard)
                 if m and voice_id.is_owner(audio):
                     mouth.stop()
@@ -768,7 +795,10 @@ class Ears:
             language=LANG,
             beam_size=5,
             vad_filter=True,
-            initial_prompt=_STT_HINTS,
+            without_timestamps=True,
+            # the hint words help the small CPU model; the GPU model hears fine without
+            # them (and they made it twice as slow)
+            initial_prompt=None if getattr(self, "gpu", False) else _STT_HINTS,
             hotwords=os.environ.get("ULTRON_STT_HOTWORDS", "").strip() or None,
         )
         text = " ".join(seg.text for seg in segs).strip()

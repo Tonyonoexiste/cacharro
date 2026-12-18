@@ -97,6 +97,8 @@ Todo está en `%USERPROFILE%\.openjarvis\cloud-keys.env` (nunca se sube a GitHub
 |---|---|
 | `GEMINI_API_KEY` | tu clave de Gemini |
 | `ULTRON_PROVIDER` | `gemini` (por defecto) o `nvidia` (con `NVIDIA_API_KEY`, gratis en build.nvidia.com) |
+| `CACHARRO_GPU` | `0` para no usar la tarjeta NVIDIA al entender la voz (por defecto la usa si hay: modelo `large-v3-turbo`, más preciso) |
+| `CACHARRO_PITIDO` | `0` para quitar el pitido al oír «Cacharro» |
 | `ULTRON_BRAIN_MODEL` | otro modelo de Gemini (por defecto `gemini-flash-lite-latest`; `ULTRON_BRAIN_BACKUP` = el de reserva) |
 | `ULTRON_API_PORT` | puerto (8765, el que usa la app Android) |
 | `CACHARRO_REMOTO` | `0` para que solo funcione en este PC, sin móvil |
