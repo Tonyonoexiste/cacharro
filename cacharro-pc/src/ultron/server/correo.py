@@ -1,14 +1,13 @@
 """Cacharro: several mail accounts, Gmail and Outlook.
 
 Accounts live in <config>/cuentas-correo.json (on this PC only, never in the repo):
-  [{"correo": "a@gmail.com", "tipo": "gmail", "clave": "<app password>"},
-   {"correo": "b@outlook.com", "tipo": "outlook", "refresh": "<OAuth refresh token>"}]
+  [{"correo": "a@gmail.com", "tipo": "gmail", "refresh": "<Google refresh token>"},
+   {"correo": "c@gmail.com", "tipo": "gmail", "clave": "<app password>"},
+   {"correo": "b@outlook.com", "tipo": "outlook", "refresh": "<Microsoft refresh token>"}]
 
-Gmail signs in with an app password (myaccount.google.com/apppasswords).
-Outlook/Hotmail no longer accepts passwords for IMAP/SMTP (Microsoft turned off
-basic auth in 2024), so it signs in with Microsoft's device code: Cacharro shows a
-code, the user opens microsoft.com/link and approves it themself; only the refresh
-token is kept. That needs an app registration's client id (OUTLOOK_CLIENT_ID).
+Gmail and Outlook sign in in the browser (inicio_sesion.py): Gmail then uses IMAP/SMTP
+with OAuth (XOAUTH2), Outlook/Hotmail uses Microsoft Graph. A Gmail app password
+(myaccount.google.com/apppasswords) still works as the other way in.
 
 The old single GMAIL_ADDRESS / GMAIL_APP_PASSWORD in cloud-keys.env is still read
 as the first account.
@@ -26,9 +25,6 @@ import re
 import smtplib
 import threading
 import time
-import urllib.error
-import urllib.parse
-import urllib.request
 from email.header import decode_header, make_header
 from email.message import EmailMessage
 from pathlib import Path
@@ -42,13 +38,9 @@ SERVIDORES = {
     "gmail": {"imap": ("imap.gmail.com", 993), "smtp": ("smtp.gmail.com", 465)},
     "outlook": {"imap": ("outlook.office365.com", 993), "smtp": ("smtp-mail.outlook.com", 587)},
 }
-_MS = "https://login.microsoftonline.com/consumers/oauth2/v2.0"
-_MS_SCOPE = (
-    "https://outlook.office.com/IMAP.AccessAsUser.All "
-    "https://outlook.office.com/SMTP.Send offline_access"
-)
+_MS_SCOPE = "https://graph.microsoft.com/Mail.Read https://graph.microsoft.com/Mail.Send offline_access"
+_GRAPH = "https://graph.microsoft.com/v1.0/me"
 _TOKENS: dict[str, tuple[str, float]] = {}  # correo -> (access token, expires at)
-_PENDIENTE: dict[str, Any] = {}  # the Outlook sign-in in progress
 
 
 def _file() -> Path:
@@ -101,14 +93,14 @@ def direcciones() -> list[str]:
 def principal() -> str:
     d = direcciones()
     if not d:
-        raise RuntimeError("No hay ningún correo añadido. Añádelo en Cacharro › Ajustes › Correos.")
+        raise RuntimeError("No hay ningún correo añadido. Añádelo en Cacharro › Ajustes › Cuentas.")
     return d[0]
 
 
 def _find(correo: str | None) -> dict[str, str]:
     cuentas = _load()
     if not cuentas:
-        raise RuntimeError("No hay ningún correo añadido. Añádelo en Cacharro › Ajustes › Correos.")
+        raise RuntimeError("No hay ningún correo añadido. Añádelo en Cacharro › Ajustes › Cuentas.")
     if not correo:
         return cuentas[0]
     for c in cuentas:
@@ -159,81 +151,25 @@ def quitar(correo: str) -> None:
     _TOKENS.pop(correo.lower(), None)
 
 
-# -- Outlook sign-in (device code) ------------------------------------------------------------
-
-
-def _client_id() -> str:
-    cid = os.environ.get("OUTLOOK_CLIENT_ID", "").strip()
-    if not cid:
-        raise RuntimeError(
-            "Para Outlook falta el ID de aplicación de Microsoft (OUTLOOK_CLIENT_ID). "
-            "Mira CACHARRO.md › Outlook."
-        )
-    return cid
-
-
-def _post(url: str, data: dict[str, str]) -> dict[str, Any]:
-    req = urllib.request.Request(url, urllib.parse.urlencode(data).encode(), method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            return json.loads(r.read())
-    except urllib.error.HTTPError as exc:
-        try:
-            return json.loads(exc.read())
-        except ValueError:
-            return {"error": f"http {exc.code}"}
+# -- sign-in (in the browser: inicio_sesion.py) ----------------------------------------------
 
 
 def outlook_empezar() -> dict[str, Any]:
-    """Start a Microsoft sign-in; returns the code and the page where the user types it."""
-    d = _post(f"{_MS}/devicecode", {"client_id": _client_id(), "scope": _MS_SCOPE})
-    if "device_code" not in d:
-        raise RuntimeError(f"Microsoft no dio un código: {d.get('error_description') or d.get('error')}")
-    _PENDIENTE.clear()
-    _PENDIENTE.update(
-        estado="esperando",
-        codigo=d["user_code"],
-        web=d.get("verification_uri", "https://microsoft.com/link"),
-        hasta=time.time() + int(d.get("expires_in", 900)),
-        mensaje="",
-    )
-    threading.Thread(
-        target=_outlook_esperar, args=(d["device_code"], int(d.get("interval", 5))), daemon=True
-    ).start()
-    return outlook_estado()
+    from ultron.server import inicio_sesion
+
+    return inicio_sesion.microsoft()
 
 
-def _outlook_esperar(device_code: str, intervalo: int) -> None:
-    while time.time() < _PENDIENTE.get("hasta", 0) and _PENDIENTE.get("estado") == "esperando":
-        time.sleep(intervalo)
-        d = _post(
-            f"{_MS}/token",
-            {
-                "client_id": os.environ.get("OUTLOOK_CLIENT_ID", "").strip(),
-                "grant_type": "urn:ietf:params:oauth:grant-type:device_code",
-                "device_code": device_code,
-            },
-        )
-        err = d.get("error")
-        if err == "authorization_pending":
-            continue
-        if err == "slow_down":
-            intervalo += 5
-            continue
-        if err or "refresh_token" not in d:
-            _PENDIENTE.update(estado="error", mensaje=d.get("error_description") or str(err))
-            return
-        correo = _correo_del_token(d.get("id_token", "")) or _correo_del_token(d["access_token"])
-        if not correo:
-            _PENDIENTE.update(estado="error", mensaje="Microsoft no dijo qué correo es")
-            return
-        _upsert({"correo": correo, "tipo": "outlook", "refresh": d["refresh_token"]})
-        _TOKENS[correo.lower()] = (d["access_token"], time.time() + int(d.get("expires_in", 3600)) - 60)
-        _PENDIENTE.update(estado="hecho", correo=correo)
-        logger.info("Outlook account added")
-        return
-    if _PENDIENTE.get("estado") == "esperando":
-        _PENDIENTE.update(estado="error", mensaje="El código ha caducado")
+def google_empezar() -> dict[str, Any]:
+    from ultron.server import inicio_sesion
+
+    return inicio_sesion.google()
+
+
+def outlook_estado() -> dict[str, Any]:
+    from ultron.server import inicio_sesion
+
+    return inicio_sesion.estado()
 
 
 def _correo_del_token(jwt: str) -> str:
@@ -249,33 +185,35 @@ def _correo_del_token(jwt: str) -> str:
     return ""
 
 
-def outlook_estado() -> dict[str, Any]:
-    return {k: v for k, v in _PENDIENTE.items() if k != "hasta"}
-
-
 def _token(cuenta: dict[str, str]) -> str:
+    from ultron.server import inicio_sesion
+
     key = cuenta["correo"].lower()
     tok, hasta = _TOKENS.get(key, ("", 0.0))
     if tok and time.time() < hasta:
         return tok
-    d = _post(
-        f"{_MS}/token",
-        {
-            "client_id": _client_id(),
-            "grant_type": "refresh_token",
-            "refresh_token": cuenta.get("refresh", ""),
-            "scope": _MS_SCOPE,
-        },
-    )
+    tipo = cuenta.get("tipo", "gmail")
+    d = inicio_sesion.refrescar(tipo, cuenta.get("refresh", ""), None if tipo == "gmail" else _MS_SCOPE)
     if "access_token" not in d:
         raise RuntimeError(
-            f"Outlook ({cuenta['correo']}) pide volver a iniciar sesión: "
+            f"{cuenta['correo']} pide volver a iniciar sesión (Ajustes › Cuentas): "
             f"{d.get('error_description') or d.get('error')}"
         )
     if d.get("refresh_token") and d["refresh_token"] != cuenta.get("refresh"):
         _upsert({**cuenta, "refresh": d["refresh_token"]})
     _TOKENS[key] = (d["access_token"], time.time() + int(d.get("expires_in", 3600)) - 60)
     return d["access_token"]
+
+
+def _graph(cuenta: dict[str, str], method: str, path: str, **kw: Any) -> Any:
+    import httpx
+
+    r = httpx.request(
+        method, _GRAPH + path, headers={"Authorization": f"Bearer {_token(cuenta)}"}, timeout=20, **kw
+    )
+    if r.status_code >= 400:
+        raise RuntimeError(f"Outlook respondió {r.status_code}: {r.text[:200]}")
+    return r.json() if r.content else {}
 
 
 def _xoauth(correo: str, tok: str) -> bytes:
@@ -290,10 +228,9 @@ class _imap:
         self.c = cuenta
 
     def __enter__(self) -> imaplib.IMAP4_SSL:
-        tipo = self.c.get("tipo", "gmail")
-        host, port = SERVIDORES[tipo]["imap"]
+        host, port = SERVIDORES["gmail"]["imap"]
         self.imap = imaplib.IMAP4_SSL(host, port, timeout=20)
-        if tipo == "outlook":
+        if self.c.get("refresh"):  # signed in with Google in the browser
             tok = _token(self.c)
             self.imap.authenticate("XOAUTH2", lambda _: _xoauth(self.c["correo"], tok))
         else:
@@ -320,7 +257,36 @@ def _preview(msg: email.message.Message, limit: int = 300) -> str:
     return ""
 
 
+def _no_leidos_outlook(cuenta: dict[str, str], limit: int) -> dict[str, Any]:
+    total = _graph(cuenta, "GET", "/mailFolders/inbox", params={"$select": "unreadItemCount"})
+    d = _graph(
+        cuenta,
+        "GET",
+        "/mailFolders/inbox/messages",
+        params={
+            "$filter": "isRead eq false",
+            "$top": str(limit),
+            "$orderby": "receivedDateTime desc",
+            "$select": "from,subject,receivedDateTime,bodyPreview",
+        },
+    )
+    out = []
+    for m in d.get("value", []):
+        f = (m.get("from") or {}).get("emailAddress") or {}
+        out.append(
+            {
+                "from": f"{f.get('name', '')} <{f.get('address', '')}>".strip(),
+                "subject": m.get("subject") or "(sin asunto)",
+                "date": m.get("receivedDateTime", ""),
+                "preview": re.sub(r"\s+", " ", m.get("bodyPreview") or "").strip()[:300],
+            }
+        )
+    return {"cuenta": cuenta["correo"], "unread_total": int(total.get("unreadItemCount", len(out))), "messages": out}
+
+
 def _no_leidos(cuenta: dict[str, str], limit: int) -> dict[str, Any]:
+    if cuenta.get("tipo") == "outlook":
+        return _no_leidos_outlook(cuenta, limit)
     with _imap(cuenta) as imap:
         imap.select("INBOX", readonly=True)
         _, data = imap.search(None, "UNSEEN")
@@ -345,7 +311,7 @@ def revisar(limit: int = 5, cuenta: str | None = None) -> dict[str, Any]:
     limit = max(1, min(int(limit or 5), 10))
     cuentas = [_find(cuenta)] if cuenta and cuenta.strip().lower() not in {"all", "todas", "todos"} else _load()
     if not cuentas:
-        raise RuntimeError("No hay ningún correo añadido. Añádelo en Cacharro › Ajustes › Correos.")
+        raise RuntimeError("No hay ningún correo añadido. Añádelo en Cacharro › Ajustes › Cuentas.")
     out = []
     for c in cuentas:
         try:
@@ -359,22 +325,33 @@ def revisar(limit: int = 5, cuenta: str | None = None) -> dict[str, Any]:
 def enviar(to: str, subject: str, body: str, desde: str | None = None) -> str:
     """Send from one account (the first one by default). Returns the address used."""
     c = _find(desde)
+    if c.get("tipo") == "outlook":
+        _graph(
+            c,
+            "POST",
+            "/sendMail",
+            json={
+                "message": {
+                    "subject": subject,
+                    "body": {"contentType": "Text", "content": body},
+                    "toRecipients": [{"emailAddress": {"address": a.strip()}} for a in to.split(",") if a.strip()],
+                },
+                "saveToSentItems": True,
+            },
+        )
+        return c["correo"]
     msg = EmailMessage()
     msg["From"], msg["To"], msg["Subject"] = c["correo"], to, subject
     msg.set_content(body)
-    tipo = c.get("tipo", "gmail")
-    host, port = SERVIDORES[tipo]["smtp"]
-    if tipo == "outlook":
-        with smtplib.SMTP(host, port, timeout=30) as smtp:
-            smtp.starttls()
+    host, port = SERVIDORES["gmail"]["smtp"]
+    with smtplib.SMTP_SSL(host, port, timeout=30) as smtp:
+        if c.get("refresh"):  # signed in with Google in the browser
             smtp.ehlo()
             auth = base64.b64encode(_xoauth(c["correo"], _token(c))).decode()
             code, resp = smtp.docmd("AUTH", "XOAUTH2 " + auth)
             if code != 235:
-                raise RuntimeError(f"Outlook no deja enviar: {resp.decode(errors='replace')}")
-            smtp.send_message(msg)
-    else:
-        with smtplib.SMTP_SSL(host, port, timeout=30) as smtp:
+                raise RuntimeError(f"Gmail no deja enviar: {resp.decode(errors='replace')}")
+        else:
             smtp.login(c["correo"], c.get("clave", ""))
-            smtp.send_message(msg)
+        smtp.send_message(msg)
     return c["correo"]

@@ -394,7 +394,7 @@ class MainActivity : Activity() {
     }
 
     private fun addOutlook() {
-        correoMsg("Pidiendo un código a Microsoft…")
+        correoMsg("Abriendo Microsoft en Chrome del PC…")
         thread {
             try {
                 var d = Cacharro.anadirCorreo(this, JSONObject().put("tipo", "outlook"))
@@ -412,16 +412,9 @@ class MainActivity : Activity() {
     private fun pintaMs(o: JSONObject) {
         val t = findViewById<TextView>(R.id.msCode)
         when (o.optString("estado")) {
-            "esperando" -> {
-                val sp = android.text.SpannableStringBuilder("Abre ${o.optString("web")}, escribe este código y acepta:\n")
-                val st = sp.length
-                sp.append(o.optString("codigo"))
-                sp.setSpan(android.text.style.RelativeSizeSpan(1.8f), st, sp.length, 0)
-                sp.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(Cacharro.color(this))), st, sp.length, 0)
-                t.text = sp
-                t.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(o.optString("web")))) }
-            }
-            "hecho" -> t.text = "✅ Añadida ${o.optString("correo")}"
+            // Cacharro: the sign-in opens in Chrome on the PC (the account is linked to the PC)
+            "esperando" -> t.text = "Se ha abierto ${if (o.optString("tipo") == "google") "Google" else "Microsoft"} en Chrome del PC: entra en tu cuenta y acepta allí. Se conectan a la vez el correo y el calendario."
+            "hecho" -> t.text = "✅ Conectada ${o.optString("cuenta")} (correo y calendario)"
             "error" -> t.text = "❌ ${o.optString("mensaje")}"
         }
     }
@@ -477,16 +470,7 @@ class MainActivity : Activity() {
     private fun pintaCal(o: JSONObject) {
         val t = findViewById<TextView>(R.id.calCode)
         when (o.optString("estado")) {
-            "esperando" -> if (o.optString("tipo") == "google") t.text = "Se ha abierto Google en el navegador del PC: elige tu cuenta y acepta allí."
-            else {
-                val sp = android.text.SpannableStringBuilder("Abre ${o.optString("web")}, escribe este código y acepta:\n")
-                val st = sp.length
-                sp.append(o.optString("codigo"))
-                sp.setSpan(android.text.style.RelativeSizeSpan(1.8f), st, sp.length, 0)
-                sp.setSpan(android.text.style.ForegroundColorSpan(Color.parseColor(Cacharro.color(this))), st, sp.length, 0)
-                t.text = sp
-                t.setOnClickListener { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(o.optString("web")))) }
-            }
+            "esperando" -> t.text = "Se ha abierto ${if (o.optString("tipo") == "google") "Google" else "Microsoft"} en Chrome del PC: entra en tu cuenta y acepta allí. Se conectan a la vez el correo y el calendario."
             "hecho" -> t.text = "✅ Conectado ${o.optString("cuenta")}"
             "error" -> t.text = "❌ ${o.optString("mensaje")}"
         }

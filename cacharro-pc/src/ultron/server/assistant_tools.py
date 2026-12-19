@@ -431,7 +431,7 @@ def _calendar() -> Any:
     url = os.environ.get("GOOGLE_CALENDAR_ICS", "").strip()
     if not url.startswith("https://"):
         raise RuntimeError(
-            "No hay ningún calendario conectado. Dile al usuario que lo conecte en Cacharro › Ajustes › Calendario (Google o Outlook)."
+            "No hay ningún calendario conectado. Dile al usuario que lo conecte en Cacharro › Ajustes › Cuentas (iniciar sesión con Google o Microsoft)."
         )
     if time.time() - _CAL_CACHE["at"] > 300:
         r = httpx.get(url, timeout=20, follow_redirects=True)

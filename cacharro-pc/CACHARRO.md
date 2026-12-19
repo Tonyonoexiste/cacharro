@@ -31,41 +31,33 @@ Sigue teniendo todo lo de OpenUltron: reconoce solo **tu voz** (di "aprende mi v
 
 El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia en todos.
 
-## Correos: varias Gmail y Outlook
+## Cuentas: correo y calendario (Google y Microsoft)
 
-En **Ajustes › Correos** (en el PC o en el móvil) añades todas las cuentas que quieras. La primera es la principal (desde la que envía si no dices otra). Cacharro lee los no leídos de todas y prepara borradores; antes de enviar siempre te pregunta. Puedes decir «¿tengo correos nuevos en el Outlook?» o «envíalo desde mi otra Gmail».
+En **Ajustes › Cuentas** pulsas **«Iniciar sesión con Google»** o **«Iniciar sesión con Microsoft (Outlook / Hotmail)»**: se abre **Chrome**, entras en tu cuenta como siempre y aceptas. Con eso Cacharro tiene **a la vez el correo y el calendario** de esa cuenta. Tu contraseña nunca pasa por Cacharro: solo se guarda un permiso (token), en este PC, en `%USERPROFILE%\.openjarvis\cuentas-correo.json` y `cuentas-calendario.json` (nunca en GitHub). Puedes añadir varias cuentas; la primera de correo es la principal.
 
-Las cuentas se guardan solo en el PC, en `%USERPROFILE%\.openjarvis\cuentas-correo.json` (nunca en GitHub).
+Cacharro lee los no leídos de todas las cuentas y prepara borradores; ve todos los calendarios juntos y puede **poner, cambiar, mover y borrar** eventos. Antes de enviar o de tocar el calendario siempre te dice qué va a hacer y espera tu «sí». Prueba: «¿tengo correos nuevos en el Outlook?», «¿qué tengo mañana?», «ponme dentista el jueves a las 5».
 
-**Gmail:** con una contraseña de aplicación de Google ([myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), necesitas la verificación en dos pasos). Cacharro la comprueba antes de guardarla.
+Google y Microsoft piden que cada programa tenga **su propio ID de aplicación**. Se crea gratis, **una sola vez**, y se pega en Ajustes › Cuentas › «Configuración de una sola vez»:
 
-**Outlook / Hotmail / Live:** Microsoft ya no deja entrar a programas con contraseña (desde septiembre de 2024), así que se inicia sesión con un código: pulsas «Iniciar sesión con Microsoft», Cacharro te enseña un código, abres microsoft.com/link, lo escribes y aceptas. Para eso hace falta, **una sola vez**, un «ID de aplicación» propio de Microsoft:
+**Google (Gmail + Google Calendar)**
+1. Entra en [console.cloud.google.com](https://console.cloud.google.com) y crea un proyecto (por ejemplo `Cacharro`).
+2. **APIs y servicios › Biblioteca**: habilita **Google Calendar API** (y, si quieres, Gmail API).
+3. **Pantalla de consentimiento de OAuth** (o «Google Auth Platform»): tipo **Externo**, pon tu correo. En **Acceso a datos / Permisos** añade `…/auth/calendar.events` y `https://mail.google.com/`. En **Usuarios de prueba** añade tus cuentas de Google.
+4. **Credenciales › Crear credenciales › ID de cliente de OAuth**, tipo **Aplicación de escritorio**. Copia el **ID de cliente** (termina en `.apps.googleusercontent.com`) y el **secreto**.
+5. Al iniciar sesión Google avisa de que la app no está verificada: es la tuya, pulsa **Continuar**.
+6. Mientras el proyecto esté «en pruebas» Google pide volver a entrar cada 7 días; para evitarlo, en la pantalla de consentimiento pulsa **Publicar la aplicación**.
 
+**Microsoft (Outlook / Hotmail / Live: correo + calendario)**
 1. Entra en [entra.microsoft.com](https://entra.microsoft.com) › Aplicaciones › **Registros de aplicaciones** › **Nuevo registro** (con una cuenta personal puede que Microsoft te pida crear antes una cuenta gratuita de Azure).
-2. Nombre: `Cacharro`. Tipos de cuenta: **solo cuentas personales de Microsoft** (o «cualquier directorio y cuentas personales»). Registrar.
-3. Copia el **Id. de aplicación (cliente)** (xxxxxxxx-xxxx-…).
-4. En **Autenticación**, activa **Permitir flujos de clientes públicos** y guarda.
-5. Pégalo en Cacharro › Ajustes › Correos › Añadir Outlook y pulsa «Iniciar sesión con Microsoft».
+2. Nombre: `Cacharro`. Tipos de cuenta: **solo cuentas personales de Microsoft** (o «cualquier directorio y cuentas personales»).
+3. **URI de redirección**: plataforma **Cliente público/nativo (móvil y escritorio)** con `http://localhost`. Registrar.
+4. Copia el **Id. de aplicación (cliente)** (xxxxxxxx-xxxx-…). Los permisos (leer y enviar correo, calendario) se aceptan al iniciar sesión.
 
-## Calendario: Google y Outlook
+**Otra forma para Gmail (solo correo):** una contraseña de aplicación de Google ([myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), necesitas la verificación en dos pasos), en «Otra forma para Gmail».
 
-En **Ajustes › Calendario** conectas uno o varios calendarios de Google y de Outlook. Cacharro los ve todos juntos y puede **poner, cambiar, mover y borrar** eventos. Antes de tocar nada siempre te dice qué va a hacer y espera tu «sí».
+Desde el móvil también puedes pulsar «Iniciar sesión»: se abre Chrome **en el PC**, que es donde se guarda la cuenta.
 
-Prueba: «¿qué tengo mañana?», «ponme dentista el jueves a las 5», «mueve el dentista a las 6», «borra la reunión del viernes».
-
-**Outlook:** usa el mismo ID de aplicación de Microsoft que el correo. Pulsa «Conectar calendario de Outlook», abre microsoft.com/link, escribe el código y acepta.
-
-**Google Calendar:** Google no deja conectarlo con código, así que se autoriza en el navegador del PC. Necesitas, **una sola vez**, un ID de cliente de Google propio (gratis):
-
-1. Entra en [console.cloud.google.com](https://console.cloud.google.com), crea un proyecto (por ejemplo `Cacharro`).
-2. **APIs y servicios › Biblioteca**: busca **Google Calendar API** y pulsa Habilitar.
-3. **Pantalla de consentimiento de OAuth** (o «Google Auth Platform»): tipo **Externo**, pon tu correo y, en **Usuarios de prueba**, añade las cuentas de Google cuyo calendario quieras conectar.
-4. **Credenciales › Crear credenciales › ID de cliente de OAuth**, tipo **Aplicación de escritorio**. Copia el **ID de cliente** (termina en `.apps.googleusercontent.com`) y el **secreto del cliente**.
-5. Pégalos en Cacharro › Ajustes › Calendario y pulsa «Conectar Google Calendar». Se abre Google en el navegador del PC: elige la cuenta y acepta (Google avisa de que la app no está verificada: es la tuya, pulsa Continuar).
-
-Mientras el proyecto esté «en pruebas», Google puede pedir volver a conectar cada 7 días; para evitarlo, en la pantalla de consentimiento pulsa **Publicar la aplicación**.
-
-Si no conectas ninguno, Cacharro sigue pudiendo leer un Google Calendar con su dirección secreta iCal (`GOOGLE_CALENDAR_ICS`) y, para poner eventos, abre Google Calendar con el evento rellenado.
+Si no conectas ningún calendario, Cacharro sigue pudiendo leer un Google Calendar con su dirección secreta iCal (`GOOGLE_CALENDAR_ICS`) y, para poner eventos, abre Google Calendar con el evento rellenado.
 
 ## Pedirle cosas a Claude
 

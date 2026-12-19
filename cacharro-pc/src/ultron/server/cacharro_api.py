@@ -9,7 +9,8 @@ GET  /api/cacharro/ajustes     settings, secrets masked
 PUT  /api/cacharro/ajustes     change settings (AI provider and key, Gmail, colour, voice)
 GET  /api/cacharro/desktop     what the tray app applies (colour, voice, listen request)
 GET  /api/cacharro/correos     mail accounts (Gmail and Outlook) and the Outlook sign-in state
-POST /api/cacharro/correos     add one: {"tipo":"gmail","correo","clave"} or {"tipo":"outlook"}
+POST /api/cacharro/correos     add one: {"tipo":"google"|"outlook"} (sign in in Chrome: mail + calendar)
+                               or {"tipo":"gmail","correo","clave"} (Gmail app password)
 POST /api/cacharro/correos/quitar {"correo"}  remove one
 GET  /api/cacharro/calendarios connected calendars (Google and Outlook) and the sign-in state
 POST /api/cacharro/calendarios {"tipo":"google"|"outlook"}  connect one (Google opens this PC's browser)
@@ -440,7 +441,9 @@ def correos(request: Request) -> dict[str, Any]:
     return {
         "cuentas": correo.listar(),
         "outlook_id": bool(_value("OUTLOOK_CLIENT_ID")),
+        "google_id": bool(_value("GOOGLE_CLIENT_ID") and _value("GOOGLE_CLIENT_SECRET")),
         "outlook": correo.outlook_estado(),
+        "calendarios": _calendarios(),
     }
 
 
@@ -455,10 +458,14 @@ def anadir_correo(req: _Cuenta, request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
     from ultron.server import correo
 
+    for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "OUTLOOK_CLIENT_ID"):
+        if _value(k):
+            os.environ[k] = _value(k)
     try:
         if req.tipo == "outlook":
-            os.environ.setdefault("OUTLOOK_CLIENT_ID", _value("OUTLOOK_CLIENT_ID"))
             correo.outlook_empezar()
+        elif req.tipo == "google":
+            correo.google_empezar()
         elif req.tipo == "gmail":
             correo.anadir_gmail(req.correo or "", req.clave or "")
         else:
@@ -517,7 +524,7 @@ def conectar_calendario(req: _Calendario, request: Request) -> dict[str, Any]:
 
     for k in ("GOOGLE_CLIENT_ID", "GOOGLE_CLIENT_SECRET", "OUTLOOK_CLIENT_ID"):
         if _value(k):
-            os.environ.setdefault(k, _value(k))
+            os.environ[k] = _value(k)
     try:
         if req.tipo == "google":
             calendario.google_empezar()
