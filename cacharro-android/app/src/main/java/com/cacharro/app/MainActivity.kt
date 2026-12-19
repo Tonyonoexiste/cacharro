@@ -129,9 +129,14 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.provNvidia).setOnClickListener { setProv("nvidia") }
         findViewById<Button>(R.id.saveServerBtn).setOnClickListener { saveAjustes() }
         findViewById<Button>(R.id.addGmail).setOnClickListener { addGmail() }
-        findViewById<Button>(R.id.addOutlook).setOnClickListener { addOutlook() }
-        findViewById<Button>(R.id.calGoogle).setOnClickListener { conectarCal("google") }
-        findViewById<Button>(R.id.calOutlook).setOnClickListener { conectarCal("outlook") }
+        findViewById<Button>(R.id.loginG).setOnClickListener { login("google") }
+        findViewById<Button>(R.id.loginM).setOnClickListener { login("outlook") }
+        findViewById<TextView>(R.id.otraGmail).setOnClickListener {
+            val box = findViewById<View>(R.id.gmailBox)
+            val open = box.visibility != View.VISIBLE
+            box.visibility = if (open) View.VISIBLE else View.GONE
+            (it as TextView).text = (if (open) "▾" else "▸") + " Otra forma para Gmail: contraseña de aplicación (solo correo)"
+        }
 
         applyColors(Cacharro.color(this), Cacharro.acento(this))
         if (Cacharro.listenEnabled(this) && Cacharro.status == "apagado") startListening()
@@ -341,6 +346,7 @@ class MainActivity : Activity() {
         findViewById<TextView>(R.id.hintNvidia).text = "Clave de NVIDIA " + (claves?.optString("nvidia")?.takeIf { it.isNotEmpty() }?.let { "(guardada $it)" } ?: "(sin clave)")
         d.optJSONArray("cuentas")?.let { pintaCuentas(it) }
         d.optJSONArray("calendarios")?.let { pintaCals(it) }
+        pintaIds(d.optBoolean("google_id"), d.optBoolean("outlook_id"))
         val v = d.optJSONObject("voces")
         if (v != null) {
             voces = v.keys().asSequence().toList()
@@ -416,27 +422,36 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun addOutlook() {
-        correoMsg("Abriendo Microsoft en Chrome del PC…")
+    /** One sign-in (opened in Chrome on the PC) connects the mail and the calendar of the account. */
+    private fun login(tipo: String) {
+        val t = findViewById<TextView>(R.id.msCode)
+        t.text = "Abriendo ${if (tipo == "google") "Google" else "Microsoft"} en Chrome del PC…"
         thread {
             try {
-                var d = Cacharro.anadirCorreo(this, JSONObject().put("tipo", "outlook"))
-                runOnUiThread { correoMsg(""); pintaMs(d.getJSONObject("outlook")) }
+                var d = Cacharro.anadirCorreo(this, JSONObject().put("tipo", tipo))
+                runOnUiThread { pintaMs(d.getJSONObject("outlook")) }
                 while (d.getJSONObject("outlook").optString("estado") == "esperando" && !isDestroyed) {
-                    Thread.sleep(3000)
+                    Thread.sleep(2500)
                     d = Cacharro.correos(this)
                     val o = d.getJSONObject("outlook")
-                    runOnUiThread { pintaMs(o); if (o.optString("estado") != "esperando") pintaCuentas(d.getJSONArray("cuentas")) }
+                    runOnUiThread {
+                        pintaMs(o)
+                        if (o.optString("estado") != "esperando") { pintaCuentas(d.getJSONArray("cuentas")); pintaCals(d.getJSONArray("calendarios")) }
+                    }
                 }
-            } catch (e: Exception) { runOnUiThread { correoMsg("❌ ${e.message}") } }
+            } catch (e: Exception) { runOnUiThread { t.text = "❌ ${e.message}" } }
         }
+    }
+
+    private fun pintaIds(g: Boolean, m: Boolean) {
+        findViewById<TextView>(R.id.idsHint).text =
+            "IDs de aplicación (se ponen una vez en el PC): Google " + (if (g) "✓" else "sin poner") + " · Microsoft " + (if (m) "✓" else "sin poner")
     }
 
     private fun pintaMs(o: JSONObject) {
         val t = findViewById<TextView>(R.id.msCode)
         when (o.optString("estado")) {
-            // Cacharro: the sign-in opens in Chrome on the PC (the account is linked to the PC)
-            "esperando" -> t.text = "Se ha abierto ${if (o.optString("tipo") == "google") "Google" else "Microsoft"} en Chrome del PC: entra en tu cuenta y acepta allí. Se conectan a la vez el correo y el calendario."
+            "esperando" -> t.text = "Se ha abierto ${if (o.optString("tipo") == "google") "Google" else "Microsoft"} en Chrome del PC: entra en tu cuenta y acepta allí."
             "hecho" -> t.text = "✅ Conectada ${o.optString("cuenta")} (correo y calendario)"
             "error" -> t.text = "❌ ${o.optString("mensaje")}"
         }
@@ -470,32 +485,6 @@ class MainActivity : Activity() {
                 }
             })
             list.addView(row)
-        }
-    }
-
-    private fun conectarCal(tipo: String) {
-        val t = findViewById<TextView>(R.id.calCode)
-        t.text = "Conectando…"
-        thread {
-            try {
-                var d = Cacharro.conectarCalendario(this, tipo)
-                runOnUiThread { pintaCal(d.getJSONObject("conexion")) }
-                while (d.getJSONObject("conexion").optString("estado") == "esperando" && !isDestroyed) {
-                    Thread.sleep(3000)
-                    d = Cacharro.calendarios(this)
-                    val o = d.getJSONObject("conexion")
-                    runOnUiThread { pintaCal(o); if (o.optString("estado") != "esperando") pintaCals(d.getJSONArray("calendarios")) }
-                }
-            } catch (e: Exception) { runOnUiThread { t.text = "❌ ${e.message}" } }
-        }
-    }
-
-    private fun pintaCal(o: JSONObject) {
-        val t = findViewById<TextView>(R.id.calCode)
-        when (o.optString("estado")) {
-            "esperando" -> t.text = "Se ha abierto ${if (o.optString("tipo") == "google") "Google" else "Microsoft"} en Chrome del PC: entra en tu cuenta y acepta allí. Se conectan a la vez el correo y el calendario."
-            "hecho" -> t.text = "✅ Conectado ${o.optString("cuenta")}"
-            "error" -> t.text = "❌ ${o.optString("mensaje")}"
         }
     }
 
