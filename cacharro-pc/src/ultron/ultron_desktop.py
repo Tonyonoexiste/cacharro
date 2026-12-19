@@ -664,12 +664,14 @@ class Ears:
         return wake, stt
 
     @staticmethod
-    def burst_text(wake, audio: np.ndarray) -> str:
+    def burst_text(wake, audio: np.ndarray, hint: bool = True) -> str:
         segs, _ = wake.transcribe(
             audio,
             language=LANG,
             beam_size=1,
-            hotwords="Cacharro",
+            # the tiny CPU model needs the nudge to spell it; the big GPU model hears
+            # "Cacharro" fine without it, and with it wrote "Cacharro" for other words
+            hotwords="Cacharro" if hint else None,
             without_timestamps=True,
         )
         heard = " ".join(seg.text for seg in segs)
@@ -720,6 +722,7 @@ class Ears:
         # The 0.4 s before the trigger: the soft start of "Ul-tron" is under the
         # loudness bar, and Whisper hears nothing without it.
         pre: collections.deque = collections.deque(maxlen=5)
+        burst_end = 0.0  # Cacharro: when the last burst of speech ended
         while not self.restart.is_set():
             chunk = stream.read(CHUNK)[0][:, 0]
             if not s["listening"] or self.app.hud_listening:
@@ -740,6 +743,9 @@ class Ears:
                 self._hear(stream, stt, [*pre, chunk], noise, wake_word=False)
                 pre.clear()
             elif loud:
+                # Cacharro: a burst that starts right after another one is the middle of a
+                # sentence ("…que yo le he dicho cacharro"): never a call.
+                fresh = time.time() - burst_end > 0.7
                 frames, quiet, peak = [chunk], 0, level
                 # Up to 1.6 s, or until 0.48 s of silence. Staying in needs a lower bar than
                 # getting in: a quiet laptop mic dips below the trigger level mid-word.
@@ -762,8 +768,14 @@ class Ears:
                 frames = [*pre, *frames]
                 pre.clear()
                 # with the GPU, the big model also checks for "Cacharro" (tiny misheard it often)
-                heard = self.burst_text(stt if getattr(self, "gpu", False) else wake, audio)
-                m = _WAKE_ANY.search(heard)
+                gpu = getattr(self, "gpu", False)
+                heard = self.burst_text(stt if gpu else wake, audio, hint=not gpu)
+                burst_end = time.time()
+                # Cacharro: a call is "(Oye) Cacharro…" at the START of what you say after a
+                # pause; the name in the middle of a sentence doesn't wake it.
+                m = _WAKE_PREFIX.match(heard) if fresh else None
+                if not m and _WAKE_ANY.search(heard):
+                    log.info("Name heard, but not as a call: ignored")
                 if m and voice_id.is_owner(audio):
                     mouth.stop()
                     self.app.set_state("hearing")
@@ -1090,7 +1102,7 @@ class Widget:
         # "CACHARRO" under the orb — shadow first for legibility on any wallpaper.
         font = ("Segoe UI", max(9, round(self.SIZE * 0.13)), "bold")
         ty = self.SIZE + self.LABEL_H // 2
-        self.canvas.create_text(
+        self.shadow = self.canvas.create_text(
             self.SIZE // 2 + 1, ty + 1, text="CACHARRO", fill="#020a0c", font=font
         )
         self.label = self.canvas.create_text(
@@ -1228,6 +1240,14 @@ class Widget:
         if self.app.s.get("orb_color", PALETA_DEFECTO) != self.color:
             self._recolor()
         state = self.app.state or "starting"
+        named = self.app.s.get("widget_name", True)
+        if named != getattr(self, "_named", True):  # Cacharro: just the sphere, or with its name
+            self._named = named
+            for item in (self.label, self.shadow):
+                self.canvas.itemconfigure(item, state="normal" if named else "hidden")
+            h = self.SIZE + (self.LABEL_H if named else 0)
+            self.canvas.configure(height=h)
+            self.win.geometry(f"{self.SIZE}x{h}+{self.win.winfo_x()}+{self.win.winfo_y()}")
         visible = self.app.s.get("widget", True)
         if visible and self.app.s.get("widget_auto"):
             # Cacharro: "solo al hablar": shown from "Cacharro" until the order is done,
@@ -1375,6 +1395,7 @@ class UltronApp:
                             self.icon.icon = self._image(self._rgb_state(self.state or "idle"))
                     self.s["voice"] = c.get("voz") or ""
                     self.s["widget_auto"] = bool(c.get("bola_auto"))
+                    self.s["widget_name"] = c.get("bola_nombre", True) is not False
                     if "bola" in c and bool(c["bola"]) != self.s.get("widget", True):
                         self.s["widget"] = bool(c["bola"])
                         save_settings(self.s)

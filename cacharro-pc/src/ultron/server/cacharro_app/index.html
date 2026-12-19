@@ -146,6 +146,8 @@
       <p class="hint">Cambia a la vez la esfera, la bola flotante del escritorio y la app del móvil.</p>
       <label style="display:flex;gap:10px;align-items:center;margin-top:14px;cursor:pointer">
         <input type="checkbox" id="bola" style="width:auto"> Mostrar la bola flotante en el escritorio</label>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:10px;cursor:pointer">
+        <input type="checkbox" id="bolanombre" style="width:auto"> Poner «CACHARRO» debajo de la bola (si no, solo la esfera)</label>
       <p class="hint">También desde el icono de Cacharro junto al reloj.</p>
     </div>
   </div></section>
@@ -446,6 +448,11 @@ async function ponBola(on) {
   try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ bola: on }) }); } catch { pintaBola(!on); }
 }
 $("#bola").onchange = () => ponBola($("#bola").checked);
+$("#bolanombre").onchange = async () => {
+  try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ bola_nombre: $("#bolanombre").checked }) }); }
+  catch { $("#bolanombre").checked = !$("#bolanombre").checked; }
+};
+api("/api/cacharro/desktop").then((d) => $("#bolanombre").checked = d.bola_nombre !== false).catch(() => {});
 $("#apagarbtn").onclick = async (e) => {
   e.stopPropagation();
   if (!confirm("¿Apagar Cacharro? Se cerrarán la ventana, la bola flotante y la escucha. Para volver a usarlo, abre Cacharro desde el escritorio.")) return;
