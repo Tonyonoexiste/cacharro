@@ -137,11 +137,34 @@ class MainActivity : Activity() {
         if (Cacharro.listenEnabled(this) && Cacharro.status == "apagado") startListening()
         showTab(if (Cacharro.server(this).isEmpty()) "ajustes" else "esfera")
         handleAssist(intent)
+        handleConfig(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleAssist(intent)
+        handleConfig(intent)
+    }
+
+    /** Set up from the PC over the USB cable (adb): the PC's address and key come as extras.
+     *  Any app could send them too, so nothing is saved until the user says yes here. */
+    private fun handleConfig(i: Intent?) {
+        val srv = i?.getStringExtra("servidor")?.trim().orEmpty()
+        val key = i?.getStringExtra("clave")?.trim().orEmpty()
+        if (srv.isEmpty() || key.isEmpty()) return
+        i?.removeExtra("servidor"); i?.removeExtra("clave")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Conectar con el PC")
+            .setMessage("¿Conectar Cacharro con el ordenador en $srv?\n\nSolo di que sí si lo has pedido tú desde tu PC.")
+            .setPositiveButton("Sí, conectar") { _, _ ->
+                Cacharro.save(this, srv, key)
+                findViewById<EditText>(R.id.server).setText(Cacharro.server(this).removePrefix("http://"))
+                findViewById<EditText>(R.id.token).setText(Cacharro.token(this))
+                showTab("ajustes")
+                findViewById<Button>(R.id.saveBtn).performClick()  // tests the connection
+            }
+            .setNegativeButton("No", null)
+            .show()
     }
 
     /** Abierto con el gesto de asistente del móvil: empezar a dictar directamente. */
