@@ -178,8 +178,8 @@
       <h3 style="margin:16px 0 4px;font-size:13px;color:var(--dim)">Calendarios</h3>
       <div id="cals"></div>
       <div class="hint" id="calmsg"></div>
-      <details style="margin-top:16px">
-        <summary class="hint" style="cursor:pointer">Configuración de una sola vez (IDs de aplicación de Google y Microsoft)</summary>
+      <details style="margin-top:16px" id="ids">
+        <summary class="hint" style="cursor:pointer" id="ids-sum">Configuración de una sola vez (IDs de aplicación de Google y Microsoft)</summary>
         <label>ID de cliente de Google <span id="hint-gid"></span></label>
         <input type="text" id="gid" placeholder="xxxxxxxx.apps.googleusercontent.com">
         <label>Secreto del cliente de Google</label>
@@ -488,6 +488,7 @@ async function loadAjustes() {
   $("#azr").value = AJ.azure_region || "westeurope";
   pintaCuentas(AJ.cuentas, AJ.outlook_id);
   pintaCals(AJ.calendarios, AJ.google_id);
+  pintaIds(AJ.google_id, AJ.outlook_id);
   $("#voz").innerHTML = Object.entries(AJ.voces).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
   $("#voz").value = AJ.voz; $("#fx").value = AJ.fx; $("#fxv").textContent = Number(AJ.fx).toFixed(1);
   if (AJ.movil) { $("#clave").textContent = AJ.movil.clave;
@@ -526,6 +527,16 @@ $("#add-g").onclick = async () => {
     $("#gmail").value = ""; $("#gmailpw").value = ""; pintaCuentas(d.cuentas, d.outlook_id); cmsg("✓ Cuenta añadida", "ok"); }
   catch (e) { cmsg("✗ " + e.message, "err"); }
 };
+// Cacharro: once the ids are saved, say so and keep the fields out of the way
+function pintaIds(g, m) {
+  $("#ids-sum").textContent = g || m
+    ? "IDs de aplicación: " + (g ? "Google ✓ guardado" : "Google sin poner") + " · " + (m ? "Microsoft ✓ guardado" : "Microsoft sin poner") + " (no hace falta volver a ponerlos)"
+    : "Configuración de una sola vez (IDs de aplicación de Google y Microsoft)";
+  $("#gid").placeholder = g ? "Ya guardado: déjalo vacío" : "xxxxxxxx.apps.googleusercontent.com";
+  $("#gsec").placeholder = g ? "Ya guardado: déjalo vacío" : "GOCSPX-…";
+  $("#msid").placeholder = m ? "Ya guardado: déjalo vacío" : "xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx";
+  if (g || m) $("#ids").open = false;
+}
 let loginTimer = null;
 function loginPinta(o) {
   const el = $("#login-msg"); const quien = o.tipo === "google" ? "Google" : "Microsoft";
@@ -544,8 +555,8 @@ async function login(tipo) {
     const d = await api("/api/cacharro/correos", { method: "POST", body: JSON.stringify({ tipo }) });
     loginPinta(d.outlook); clearInterval(loginTimer);
     loginTimer = setInterval(async () => { const r = await api("/api/cacharro/correos").catch(() => null); if (!r) return;
-      loginPinta(r.outlook); if (r.outlook.estado !== "esperando") { clearInterval(loginTimer); pintaCuentas(r.cuentas, r.outlook_id); pintaCals(r.calendarios, r.google_id); } }, 2000);
-  } catch (e) { $("#login-msg").innerHTML = "<span class='err'>✗ " + esc(e.message) + "</span>"; if (/ID/.test(e.message)) document.querySelector("#t-ajustes details").open = true; }
+      loginPinta(r.outlook); if (r.outlook.estado !== "esperando") { clearInterval(loginTimer); pintaCuentas(r.cuentas, r.outlook_id); pintaCals(r.calendarios, r.google_id); pintaIds(r.google_id, r.outlook_id); } }, 2000);
+  } catch (e) { $("#login-msg").innerHTML = "<span class='err'>✗ " + esc(e.message) + "</span>"; if (/ID/.test(e.message)) $("#ids").open = true; }
 }
 $("#login-g").onclick = () => login("google");
 $("#login-m").onclick = () => login("outlook");
