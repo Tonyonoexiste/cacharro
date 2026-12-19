@@ -39,6 +39,9 @@
     padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(6,10,14,.75);
     color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; }
   #bolabtn:hover { border-color: var(--c); }
+  #apagarbtn { position: absolute; top: 62px; right: 18px; z-index: 3; padding: 8px 14px; border-radius: 999px;
+    border: 1px solid var(--line); background: rgba(6,10,14,.75); color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; }
+  #apagarbtn:hover { border-color: #ff4d4d; color: #ff6b6b; }
   #bolabtn i { width: 10px; height: 10px; border-radius: 50%; background: #444; }
   #bolabtn.on { color: var(--c); border-color: var(--c); }
   #bolabtn.on i { background: var(--c); box-shadow: 0 0 8px var(--c); }
@@ -109,6 +112,7 @@
   <section class="tab on" id="t-esfera">
     <canvas id="esfera"></canvas>
     <button id="bolabtn" title="Enciende o apaga la bola flotante del escritorio"><i></i><span>Bola flotante</span></button>
+    <button id="apagarbtn" title="Cierra Cacharro por completo en este ordenador">⏻ Apagar Cacharro</button>
     <div id="nombre">CACHARRO</div>
     <div id="sub">
       <div id="estado">Conectando…</div>
@@ -426,6 +430,15 @@ async function ponBola(on) {
   try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ bola: on }) }); } catch { pintaBola(!on); }
 }
 $("#bola").onchange = () => ponBola($("#bola").checked);
+$("#apagarbtn").onclick = async (e) => {
+  e.stopPropagation();
+  if (!confirm("¿Apagar Cacharro? Se cerrarán la ventana, la bola flotante y la escucha. Para volver a usarlo, abre Cacharro desde el escritorio.")) return;
+  try {
+    await api("/api/cacharro/apagar", { method: "POST", body: "{}" });
+    document.body.innerHTML = '<p style="color:#8aa;font:16px sans-serif;text-align:center;margin-top:40vh">Cacharro apagado. Puedes cerrar esta ventana.</p>';
+    setTimeout(() => window.close(), 800);
+  } catch { alert("No se pudo apagar desde aquí. Solo se puede apagar desde el propio ordenador."); }
+};
 $("#bolabtn").onclick = (e) => { e.stopPropagation(); ponBola(!$("#bola").checked); };
 api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
 $("#cpick").onchange = () => saveColor($("#cpick").value, LOOK.acento);

@@ -1302,6 +1302,7 @@ class UltronApp:
         self.state = ""
         self.icon = None
         self.done = False
+        self.started = time.time()
 
     def _image(self, rgb):
         from PIL import Image, ImageDraw
@@ -1352,6 +1353,8 @@ class UltronApp:
                         self.s["widget"] = bool(c["bola"])
                         save_settings(self.s)
                     os.environ["ULTRON_FX"] = str(c.get("fx", 0.5))
+                    if c.get("apagar_at", 0) > self.started:
+                        self.apagar()
                     if c.get("escuchar_at", 0) > self._listen_at:
                         if self._listen_at:  # not the request left over from before we started
                             self.listen_now()
@@ -1500,6 +1503,24 @@ class UltronApp:
             httpx.put(f"{API}/api/cacharro/ajustes", json={"bola": self.s["widget"]}, timeout=3)
         except Exception:
             pass
+
+    def apagar(self) -> None:
+        """Cacharro: the app's "Apagar" button: close everything and stay off."""
+        log.info("Apagado desde la app")
+        self.mouth.stop()
+        user32 = ctypes.windll.user32
+        for name in ("Cacharro", "Ultron"):  # the app/HUD windows (Edge)
+            if hwnd := _hud_window(name):
+                user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        stop_services()
+        self.done = True
+        try:
+            if self.icon is not None:
+                self.icon.stop()
+        except Exception:
+            pass
+        time.sleep(1)
+        os._exit(0)  # 0: the watchdog doesn't start it again
 
     def quit(self, icon, _item) -> None:
         self.mouth.stop()

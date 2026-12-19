@@ -47,6 +47,7 @@ _HISTORY: list[dict[str, Any]] = []
 _LAST = {"at": 0.0}
 _LOCK = threading.Lock()
 _LISTEN = {"at": 0.0}
+_APAGAR = {"at": 0.0}
 _EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
 _LOG: list[dict[str, Any]] = []
 
@@ -269,10 +270,21 @@ def escuchar(request: Request) -> dict[str, bool]:
     return {"ok": True}
 
 
+@router.post("/api/cacharro/apagar")
+def apagar(request: Request) -> dict[str, bool]:
+    """Turn Cacharro off on this PC (window, floating ball, voice and server). From this PC
+    only: from the phone it couldn't be switched back on."""
+    _guard(request, json_body=True)
+    if not _is_local(request):
+        raise HTTPException(403, "Solo se puede apagar desde el propio ordenador.")
+    _APAGAR["at"] = time.time()
+    return {"ok": True}
+
+
 @router.get("/api/cacharro/desktop")
 def desktop(request: Request) -> dict[str, Any]:
     _guard(request)
-    return {**look(), "escuchar_at": _LISTEN["at"]}
+    return {**look(), "escuchar_at": _LISTEN["at"], "apagar_at": _APAGAR["at"]}
 
 
 # -- settings ---------------------------------------------------------------------------------
