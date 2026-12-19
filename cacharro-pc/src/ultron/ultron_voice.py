@@ -16,7 +16,7 @@ import threading
 import numpy as np
 
 VOICE = os.environ.get("ULTRON_VOICE", "es-ES-AlvaroNeural")  # Cacharro: voz española
-PITCH = os.environ.get("ULTRON_PITCH", "-6Hz")
+PITCH = os.environ.get("ULTRON_PITCH", "+0Hz")  # Cacharro: natural pitch (Ultron was -6Hz)
 RATE = os.environ.get("ULTRON_RATE", "+0%")
 # Hindi (Devanagari) read by an English voice comes out mangled: it gets a Hindi voice.
 HINDI_VOICE = os.environ.get("ULTRON_HINDI_VOICE", "hi-IN-MadhurNeural")
@@ -46,7 +46,7 @@ def fx(audio: np.ndarray, sr: int, amount: float | None = None) -> np.ndarray:
     """Metallic resonance + a second, slightly late voice + a faint digital buzz."""
     from scipy.signal import butter, lfilter
 
-    k = float(os.environ.get("ULTRON_FX", "0.5")) if amount is None else amount
+    k = float(os.environ.get("ULTRON_FX", "0")) if amount is None else amount  # Cacharro: clean by default
     x = audio.mean(axis=1) if audio.ndim > 1 else audio
     x = x.astype(np.float32)
     if k <= 0:
@@ -124,7 +124,7 @@ if __name__ == "__main__":
 
     sr = 24000
     tone = np.sin(2 * np.pi * 220 * np.arange(sr) / sr).astype(np.float32) * 0.5
-    y = fx(tone, sr)
+    y = fx(tone, sr, 0.5)  # the robot effect when asked for (off by default)
     assert (
         y.shape == tone.shape and np.max(np.abs(y)) <= 0.91 and not np.allclose(y, tone)
     )

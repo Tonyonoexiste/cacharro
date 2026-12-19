@@ -537,6 +537,7 @@ class Brain:
         ]
         gen = self.mouth.gen
         full = pending = ""
+        said = False
         try:
             with httpx.stream(
                 "POST",
@@ -550,9 +551,15 @@ class Brain:
                         break
                     full += delta
                     pending += delta
-                    while m := re.match(r"^([\s\S]*?[.!?…।])(\s+)", pending):
+                    # Cacharro: the first sentence at once (a fast start); after that whole
+                    # groups of sentences, so the voice flows instead of stopping at each dot.
+                    while m := re.match(
+                        r"^([\s\S]*?[.!?…।])(\s+)" if not said else r"^([\s\S]{140,}?[.!?…।])(\s+)",
+                        pending,
+                    ):
                         self.mouth.say(_persona(m.group(1)))
                         pending = pending[m.end() :]
+                        said = True
         except Exception as exc:
             log.warning("Brain request failed: %s", exc)
             full = full or "Perdona, ahora mismo no consigo conectar con mi cerebro."
@@ -842,7 +849,13 @@ class Ears:
     def _answer(self, text: str) -> None:
         # Cacharro: after a reply it only listens without "Cacharro" if the reply asked you
         # something ("¿A quién se lo mando?"); otherwise talk in the room isn't for it.
-        full = self.app.brain.ask(text) or ""
+        self.app.answering = True
+        try:
+            full = self.app.brain.ask(text) or ""
+            while self.app.mouth.speaking:  # until it has said all of it
+                time.sleep(0.1)
+        finally:
+            self.app.answering = False
         self.app.conversing = full.strip().endswith("?")
 
 
@@ -1216,6 +1229,17 @@ class Widget:
             self._recolor()
         state = self.app.state or "starting"
         visible = self.app.s.get("widget", True)
+        if visible and self.app.s.get("widget_auto"):
+            # Cacharro: "solo al hablar": shown from "Cacharro" until the order is done,
+            # then a moment more so it doesn't blink out mid-word.
+            now = time.time()
+            if (
+                state in ("hearing", "thinking", "speaking", "follow")
+                or self.app.answering
+                or self.app.mouth.speaking
+            ):
+                self._active_at = now
+            visible = now - getattr(self, "_active_at", 0.0) < 1.5
         if visible != self.shown:
             (self.win.deiconify if visible else self.win.withdraw)()
             self.shown = visible
@@ -1302,6 +1326,7 @@ class UltronApp:
         self.state = ""
         self.icon = None
         self.done = False
+        self.answering = False  # Cacharro: between hearing an order and finishing the reply
         self.started = time.time()
 
     def _image(self, rgb):
@@ -1349,10 +1374,11 @@ class UltronApp:
                         if self.icon is not None:
                             self.icon.icon = self._image(self._rgb_state(self.state or "idle"))
                     self.s["voice"] = c.get("voz") or ""
+                    self.s["widget_auto"] = bool(c.get("bola_auto"))
                     if "bola" in c and bool(c["bola"]) != self.s.get("widget", True):
                         self.s["widget"] = bool(c["bola"])
                         save_settings(self.s)
-                    os.environ["ULTRON_FX"] = str(c.get("fx", 0.5))
+                    os.environ["ULTRON_FX"] = str(c.get("fx", 0))
                     if c.get("apagar_at", 0) > self.started:
                         self.apagar()
                     if c.get("escuchar_at", 0) > self._listen_at:

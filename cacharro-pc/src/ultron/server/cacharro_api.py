@@ -51,10 +51,11 @@ _APAGAR = {"at": 0.0}
 _EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
 _LOG: list[dict[str, Any]] = []
 
-DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.5, "bola": True}
+DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False}
 VOCES = {
     "es-ES-AlvaroNeural": "Álvaro (España)",
     "es-ES-ElviraNeural": "Elvira (España)",
+    "es-ES-XimenaNeural": "Ximena (España)",
     "es-MX-JorgeNeural": "Jorge (México)",
     "es-MX-DaliaNeural": "Dalia (México)",
     "es-AR-TomasNeural": "Tomás (Argentina)",
@@ -328,6 +329,7 @@ class _Ajustes(BaseModel):
     voz: str | None = None
     fx: float | None = Field(None, ge=0, le=2)
     bola: bool | None = None
+    bola_auto: bool | None = None  # the ball only while you talk to Cacharro
 
 
 @router.put("/api/cacharro/ajustes")
@@ -378,6 +380,8 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         lk["fx"] = round(req.fx, 2)
     if req.bola is not None:
         lk["bola"] = req.bola
+    if req.bola_auto is not None:
+        lk["bola_auto"] = req.bola_auto
     _save_look(lk)
     return ajustes(request)
 

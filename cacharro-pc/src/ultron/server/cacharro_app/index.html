@@ -39,7 +39,14 @@
     padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(6,10,14,.75);
     color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; }
   #bolabtn:hover { border-color: var(--c); }
-  #apagarbtn { position: absolute; top: 62px; right: 18px; z-index: 3; padding: 8px 14px; border-radius: 999px;
+  #autobtn { position: absolute; top: 62px; right: 18px; z-index: 3; display: flex; align-items: center; gap: 8px;
+    padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(6,10,14,.75);
+    color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; }
+  #autobtn:hover { border-color: var(--c); }
+  #autobtn i { width: 10px; height: 10px; border-radius: 50%; background: #444; }
+  #autobtn.on { color: var(--c); border-color: var(--c); }
+  #autobtn.on i { background: var(--c); box-shadow: 0 0 8px var(--c); }
+  #apagarbtn { position: absolute; top: 106px; right: 18px; z-index: 3; padding: 8px 14px; border-radius: 999px;
     border: 1px solid var(--line); background: rgba(6,10,14,.75); color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; }
   #apagarbtn:hover { border-color: #ff4d4d; color: #ff6b6b; }
   #bolabtn i { width: 10px; height: 10px; border-radius: 50%; background: #444; }
@@ -112,6 +119,7 @@
   <section class="tab on" id="t-esfera">
     <canvas id="esfera"></canvas>
     <button id="bolabtn" title="Enciende o apaga la bola flotante del escritorio"><i></i><span>Bola flotante</span></button>
+    <button id="autobtn" title="La bola aparece al decir «Cacharro» y se va al acabar la orden"><i></i><span>Solo al hablar</span></button>
     <button id="apagarbtn" title="Cierra Cacharro por completo en este ordenador">⏻ Apagar Cacharro</button>
     <div id="nombre">CACHARRO</div>
     <div id="sub">
@@ -439,6 +447,19 @@ $("#apagarbtn").onclick = async (e) => {
     setTimeout(() => window.close(), 800);
   } catch { alert("No se pudo apagar desde aquí. Solo se puede apagar desde el propio ordenador."); }
 };
+function pintaAuto(on) {
+  $("#autobtn").classList.toggle("on", on);
+  $("#autobtn span").textContent = on ? "Solo al hablar: sí" : "Solo al hablar: no";
+}
+$("#autobtn").onclick = async (e) => {
+  e.stopPropagation();
+  const on = !$("#autobtn").classList.contains("on");
+  pintaAuto(on);
+  if (on && !$("#bola").checked) pintaBola(true);  // "solo al hablar" needs the ball on
+  try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify(on ? { bola_auto: true, bola: true } : { bola_auto: false }) }); }
+  catch { pintaAuto(!on); }
+};
+api("/api/cacharro/desktop").then((d) => pintaAuto(!!d.bola_auto)).catch(() => {});
 $("#bolabtn").onclick = (e) => { e.stopPropagation(); ponBola(!$("#bola").checked); };
 api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
 $("#cpick").onchange = () => saveColor($("#cpick").value, LOOK.acento);
