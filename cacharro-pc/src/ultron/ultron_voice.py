@@ -82,24 +82,122 @@ def warm() -> None:
     threading.Thread(target=load, name="ultron-voice-warm", daemon=True).start()
 
 
+# Cacharro: tone variants of a voice, written "es-ES-AlvaroNeural@grave" -> (pitch, rate).
+VARIANTES = {
+    "grave": ("-10Hz", "-4%"),
+    "aguda": ("+12Hz", "+0%"),
+    "rapida": ("+0Hz", "+15%"),
+    "tranquila": ("-3Hz", "-12%"),
+}
+_AZURE_CACHE: dict[str, object] = {}
+
+
+def _azure_conf() -> tuple[str, str]:
+    """Azure Speech key and region: env first, then cloud-keys.env (saved from the app later)."""
+    key = os.environ.get("AZURE_SPEECH_KEY", "")
+    region = os.environ.get("AZURE_SPEECH_REGION", "")
+    if not (key and region):
+        try:
+            from ultron.core.paths import get_config_dir
+
+            for line in (get_config_dir() / "cloud-keys.env").read_text(encoding="utf-8-sig").splitlines():
+                k, _, v = line.strip().partition("=")
+                if k == "AZURE_SPEECH_KEY" and not key:
+                    key = v.strip()
+                elif k == "AZURE_SPEECH_REGION" and not region:
+                    region = v.strip()
+        except OSError:
+            pass
+    return key, region.lower()
+
+
+def azure_voces(force: bool = False) -> dict[str, str]:
+    """Spain voices of the user's Azure Speech account: {"azure:es-ES-ArnauNeural": "Arnau"}."""
+    import time
+
+    import httpx
+
+    key, region = _azure_conf()
+    if not (key and region):
+        return {}
+    c = _AZURE_CACHE.get("voces")
+    if c and not force and time.time() - c[0] < 3600 and c[1] == key:  # type: ignore[index]
+        return c[2]  # type: ignore[index]
+    try:
+        r = httpx.get(
+            f"https://{region}.tts.speech.microsoft.com/cognitiveservices/voices/list",
+            headers={"Ocp-Apim-Subscription-Key": key},
+            timeout=10,
+        )
+        r.raise_for_status()
+        out = {
+            f"azure:{v['ShortName']}": v.get("DisplayName") or v["ShortName"]
+            for v in r.json()
+            if v.get("Locale") == "es-ES"
+        }
+    except Exception:
+        out = {}
+    _AZURE_CACHE["voces"] = (time.time(), key, out)
+    return out
+
+
+def _azure(text: str, name: str, pitch: str, rate: str) -> bytes:
+    import html
+
+    import httpx
+
+    key, region = _azure_conf()
+    if not (key and region):
+        raise RuntimeError("Azure Speech isn't set up")
+    ssml = (
+        f"<speak version='1.0' xml:lang='es-ES'><voice name='{html.escape(name)}'>"
+        f"<prosody pitch='{pitch}' rate='{rate}'>{html.escape(text)}</prosody></voice></speak>"
+    )
+    r = httpx.post(
+        f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1",
+        headers={
+            "Ocp-Apim-Subscription-Key": key,
+            "Content-Type": "application/ssml+xml",
+            "X-Microsoft-OutputFormat": "riff-24khz-16bit-mono-pcm",
+            "User-Agent": "cacharro",
+        },
+        content=ssml.encode("utf-8"),
+        timeout=20,
+    )
+    r.raise_for_status()
+    return r.content
+
+
 def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
     """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet (Edge TTS)."""
     import edge_tts
     import soundfile as sf
 
+    name, _, var = (voice or VOICE).partition("@")
+    pitch, rate = VARIANTES.get(var, (PITCH, RATE))
+    raw = None
+    if name.startswith("azure:"):
+        try:
+            raw = _azure(text, name[6:], pitch, rate)
+        except Exception as exc:  # no key, no quota left, no internet: the free voice
+            import logging
+
+            logging.getLogger(__name__).warning("Azure voice failed (%s); using Álvaro", exc)
+            name = VOICE
+
     async def grab() -> bytes:
         buf = b""
         async for chunk in edge_tts.Communicate(
             text,
-            HINDI_VOICE if is_hindi(text) else voice or VOICE,
-            rate=RATE,
-            pitch=PITCH,
+            HINDI_VOICE if is_hindi(text) else name,
+            rate=rate,
+            pitch=pitch,
         ).stream():
             if chunk["type"] == "audio":
                 buf += chunk["data"]
         return buf
 
-    data, sr = sf.read(io.BytesIO(asyncio.run(grab())), dtype="float32")
+    data, sr = sf.read(io.BytesIO(raw or asyncio.run(grab())), dtype="float32")
     return fx(data, sr), sr
 
 

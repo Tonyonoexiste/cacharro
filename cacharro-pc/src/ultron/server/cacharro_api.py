@@ -56,11 +56,31 @@ VOCES = {
     "es-ES-AlvaroNeural": "Álvaro (España)",
     "es-ES-ElviraNeural": "Elvira (España)",
     "es-ES-XimenaNeural": "Ximena (España)",
+    # Cacharro: the free service has only those 3 Spain voices; these are them in another tone.
+    "es-ES-AlvaroNeural@grave": "Álvaro (España) · más grave",
+    "es-ES-AlvaroNeural@tranquila": "Álvaro (España) · tranquilo",
+    "es-ES-AlvaroNeural@rapida": "Álvaro (España) · rápido",
+    "es-ES-ElviraNeural@grave": "Elvira (España) · más grave",
+    "es-ES-ElviraNeural@aguda": "Elvira (España) · más aguda",
+    "es-ES-ElviraNeural@tranquila": "Elvira (España) · tranquila",
+    "es-ES-XimenaNeural@grave": "Ximena (España) · más grave",
+    "es-ES-XimenaNeural@aguda": "Ximena (España) · más aguda",
+    "es-ES-XimenaNeural@rapida": "Ximena (España) · rápida",
     "es-MX-JorgeNeural": "Jorge (México)",
     "es-MX-DaliaNeural": "Dalia (México)",
     "es-AR-TomasNeural": "Tomás (Argentina)",
     "es-CO-GonzaloNeural": "Gonzalo (Colombia)",
 }
+
+
+def voces() -> dict[str, str]:
+    """The free voices, then the user's Azure Spain voices (if they added a key)."""
+    from ultron import ultron_voice
+
+    az = {k: f"{v} (España, Azure)" for k, v in sorted(ultron_voice.azure_voces().items(), key=lambda x: x[1])}
+    return {**VOCES, **az}
+
+
 PROVEEDORES = {"gemini": "GEMINI_API_KEY", "nvidia": "NVIDIA_API_KEY"}
 _HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
 NOWIN = getattr(subprocess, "CREATE_NO_WINDOW", 0)
@@ -297,7 +317,9 @@ def ajustes(request: Request) -> dict[str, Any]:
     prov = os.environ.get("ULTRON_PROVIDER", "gemini").strip().lower() or "gemini"
     out: dict[str, Any] = {
         **look(),
-        "voces": VOCES,
+        "voces": voces(),
+        "azure": _hint(_value("AZURE_SPEECH_KEY")),
+        "azure_region": _value("AZURE_SPEECH_REGION") or "westeurope",
         "proveedor": prov if prov in PROVEEDORES else "gemini",
         "claves": {p: _hint(_value(v)) for p, v in PROVEEDORES.items()},
         "cuentas": _cuentas(),
@@ -321,6 +343,8 @@ class _Ajustes(BaseModel):
     gmail: str | None = Field(None, max_length=200)
     gmail_clave: str | None = Field(None, max_length=100)
     telegram: str | None = Field(None, max_length=200)
+    azure_clave: str | None = Field(None, max_length=200)
+    azure_region: str | None = Field(None, max_length=40)
     outlook_id: str | None = Field(None, max_length=80)
     google_id: str | None = Field(None, max_length=200)
     google_secreto: str | None = Field(None, max_length=100)
@@ -363,6 +387,12 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         keys["GOOGLE_CLIENT_SECRET"] = req.google_secreto.strip()
     if req.telegram and req.telegram.strip():
         keys["TELEGRAM_BOT_TOKEN"] = req.telegram.strip()
+    if req.azure_region and req.azure_region.strip():
+        if not re.fullmatch(r"[a-z0-9]+", req.azure_region.strip().lower()):
+            raise HTTPException(400, "Región de Azure no válida (por ejemplo: westeurope)")
+        keys["AZURE_SPEECH_REGION"] = req.azure_region.strip().lower()
+    if req.azure_clave and req.azure_clave.strip():
+        keys["AZURE_SPEECH_KEY"] = req.azure_clave.strip()
     if keys:
         _write_keys(keys)
     lk = look()
@@ -373,7 +403,11 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
                 raise HTTPException(400, "Color no válido")
             lk[campo] = v.lower()
     if req.voz is not None:
-        if req.voz not in VOCES:
+        if keys.get("AZURE_SPEECH_KEY") or keys.get("AZURE_SPEECH_REGION"):
+            from ultron import ultron_voice
+
+            ultron_voice.azure_voces(force=True)
+        if req.voz not in voces():
             raise HTTPException(400, "Voz desconocida")
         lk["voz"] = req.voz
     if req.fx is not None:

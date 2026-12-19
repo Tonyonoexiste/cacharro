@@ -212,6 +212,14 @@
       <input type="range" id="fx" min="0" max="1.5" step="0.1">
     </div>
     <div class="card">
+      <h2>Más voces de España (Azure, gratis)</h2>
+      <label>Clave de Azure Speech <span id="hint-az"></span></label>
+      <input type="password" id="az" placeholder="Clave 1 de tu recurso de Voz de Azure">
+      <label>Región</label>
+      <input type="text" id="azr" placeholder="westeurope">
+      <div class="hint">Con una cuenta gratis de Microsoft Azure tienes unas 15 voces más de España (Arnau, Darío, Irene, Triana, Saúl…), con 500.000 caracteres gratis al mes. En portal.azure.com crea un recurso <b>Voz</b> (Speech) con el plan <b>Free F0</b> y copia aquí su <b>Clave 1</b> y su <b>Región</b>. Al guardar, las voces nuevas salen en la lista de arriba.</div>
+    </div>
+    <div class="card">
       <h2>Telegram (opcional)</h2>
       <label>Token del bot <span id="hint-tg"></span></label>
       <input type="password" id="tg" placeholder="Te lo da @BotFather en Telegram">
@@ -476,6 +484,8 @@ async function loadAjustes() {
   $("#hint-gemini").textContent = AJ.claves.gemini ? "(guardada " + AJ.claves.gemini + ")" : "(sin clave)";
   $("#hint-nvidia").textContent = AJ.claves.nvidia ? "(guardada " + AJ.claves.nvidia + ")" : "(sin clave)";
   $("#hint-tg").textContent = AJ.telegram ? "(guardado " + AJ.telegram + ")" : "";
+  $("#hint-az").textContent = AJ.azure ? "(guardada " + AJ.azure + ", " + Object.keys(AJ.voces).filter((k) => k.startsWith("azure:")).length + " voces)" : "(sin clave)";
+  $("#azr").value = AJ.azure_region || "westeurope";
   pintaCuentas(AJ.cuentas, AJ.outlook_id);
   pintaCals(AJ.calendarios, AJ.google_id);
   $("#voz").innerHTML = Object.entries(AJ.voces).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
@@ -486,11 +496,11 @@ async function loadAjustes() {
 }
 $("#guardar").onclick = async () => {
   const body = { proveedor: prov, clave_gemini: $("#k-gemini").value, clave_nvidia: $("#k-nvidia").value,
-    telegram: $("#tg").value,
+    telegram: $("#tg").value, azure_clave: $("#az").value, azure_region: $("#azr").value,
     voz: $("#voz").value, fx: Number($("#fx").value) };
   const msg = $("#guardado"); msg.className = "hint"; msg.textContent = "Guardando…";
   try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify(body) });
-    ["#k-gemini", "#k-nvidia", "#tg"].forEach((s) => $(s).value = "");
+    ["#k-gemini", "#k-nvidia", "#tg", "#az"].forEach((s) => $(s).value = "");
     await loadAjustes(); msg.className = "hint ok"; msg.textContent = "✓ Guardado"; }
   catch (e) { msg.className = "hint err"; msg.textContent = "✗ " + e.message; }
 };
