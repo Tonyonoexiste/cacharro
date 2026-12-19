@@ -63,12 +63,15 @@ _DEFAULTS = {
     "mic": "",
     "voice": "",  # "" = Ultron voice
     "wake_threshold": 0.5,
-    "follow_up_s": 8,
+    "follow_up_s": 6,
     "pause_s": 0.9,  # Cacharro: silence that ends a request (was 1.1 s)
 }
 _HALLUCINATION = re.compile(
     r"^\W*(thank you|thanks for watching|you|bye|\.+|okay|gracias|gracias por ver( el v[ií]deo)?|adi[oó]s|subt[ií]tulos.*|amara\.org.*|m[uú]sica)\W*$",
     re.I,
+)
+_STOP_START = re.compile(
+    r"^\W*(stop|para|p[aá]rate|basta|calla|c[aá]llate|silencio|cancela|vale ya|ya est[aá])\b", re.I
 )
 _STOP = re.compile(
     r"^\W*(stop|wait|enough|quiet|shut up|cancel|para|p[aá]rate|espera|basta|calla|c[aá]llate|silencio|cancela|d[eé]jalo)\b\W*$",
@@ -122,6 +125,8 @@ def load_settings() -> dict:
         s = {**_DEFAULTS, **json.loads(SETTINGS.read_text(encoding="utf-8"))}
         if s["voice"] == "en-GB-RyanNeural":  # the old Ultron voice -> Ultron's
             s["voice"] = ""
+        if s.get("follow_up_s") == 8:  # Cacharro: the old default
+            s["follow_up_s"] = 6
         if s.get("pause_s") == 1.1:  # Cacharro: the old default -> the snappier one
             s["pause_s"] = 0.9
         return s
@@ -403,10 +408,10 @@ class Mouth:
             self.q.put((self.gen, text))
 
     def stop(self) -> None:
-        import sounddevice as sd
-
+        # Cacharro: only bump the generation; the mouth thread notices within ~40 ms and
+        # closes its own stream. Calling sd.stop() from the listening thread while the
+        # mouth thread played crashed the whole app (0xc0000005 / 0xc0000374).
         self.gen += 1
-        sd.stop()
         if self._sapi is not None:
             try:
                 self._sapi.Speak("", 3)  # SVSFlagsAsync | SVSFPurgeBeforeSpeak
@@ -451,6 +456,20 @@ class Mouth:
                     )
             self.ready.put((gen, text, audio))
 
+    def _play(self, audio, gen: int) -> None:
+        import sounddevice as sd
+
+        data, sr = audio
+        data = np.asarray(data, np.float32)
+        if data.ndim == 1:
+            data = data[:, None]
+        block = sr // 25  # 40 ms: how fast "stop" takes effect
+        with AUDIO_LOCK, sd.OutputStream(samplerate=sr, channels=data.shape[1], dtype="float32") as out:
+            for i in range(0, len(data), block):
+                if gen != self.gen:
+                    break
+                out.write(np.ascontiguousarray(data[i : i + block]))
+
     def _loop(self) -> None:
         import comtypes
         import sounddevice as sd
@@ -465,9 +484,7 @@ class Mouth:
             try:
                 if gen == self.gen:
                     if audio is not None:
-                        with AUDIO_LOCK:
-                            sd.play(*audio)
-                            sd.wait()
+                        self._play(audio, gen)
                     else:
                         self._local(text, gen)
             except Exception:
@@ -750,16 +767,14 @@ class Ears:
                     self._hear(stream, stt, frames, noise, wake_word=True, voiced=said_more)
                 elif (
                     mouth.speaking
-                    and is_barge_in(
-                        heard, [t for at, t in mouth.said if time.time() - at < 20]
-                    )
+                    and _STOP_START.match(heard)
                     and voice_id.is_owner(audio)
                 ):
-                    # You talked over Ultron: stop and listen, no wake word needed.
-                    log.info("Barge-in")
+                    # Cacharro: "para", "calla", "basta"… over its voice: just stop. Any other
+                    # talk in the room no longer cuts it off (say "Cacharro, …" for that).
+                    log.info("Barge-in: stop")
                     mouth.stop()
-                    self.app.set_state("hearing")
-                    self._hear(stream, stt, frames, noise, wake_word=False)
+                    self.app.conversing = False
             else:
                 pre.append(chunk)
                 noise = noise * 0.98 + level * 0.02 if not mouth.speaking else noise
@@ -821,8 +836,14 @@ class Ears:
             self.app.mouth.stop()
             self.app.conversing = False
             return
-        self.app.conversing = True
-        threading.Thread(target=self.app.brain.ask, args=(text,), daemon=True).start()
+        self.app.conversing = False
+        threading.Thread(target=self._answer, args=(text,), daemon=True).start()
+
+    def _answer(self, text: str) -> None:
+        # Cacharro: after a reply it only listens without "Cacharro" if the reply asked you
+        # something ("¿A quién se lo mando?"); otherwise talk in the room isn't for it.
+        full = self.app.brain.ask(text) or ""
+        self.app.conversing = full.strip().endswith("?")
 
 
 # -- HUD window + floating widget ------------------------------------------------------------------
