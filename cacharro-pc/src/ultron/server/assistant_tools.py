@@ -80,6 +80,16 @@ _I = {"type": "integer"}
 
 TOOLS = [
     _fn(
+        "ask_claude",
+        "Hand a hard or long job to Claude (Anthropic's AI, running on this PC through Claude "
+        "Code): research, writing, explaining, plans, code questions. Use it ONLY when the "
+        "user asks for Claude by name ('pregúntale a Claude…', 'que lo haga Claude'). Put the "
+        "user's whole request in 'task', in their words. It runs in the background: tell the "
+        "user Claude is on it and that you'll tell them when it's done.",
+        {"task": _S},
+        ["task"],
+    ),
+    _fn(
         "remember",
         "Save a fact the user explicitly asked you to remember (e.g. 'remember I live in Pune').",
         {"fact": _S},
@@ -639,7 +649,89 @@ def _clipboard() -> str:
 # -- dispatcher ------------------------------------------------------------------------
 
 
+# -- Claude (Claude Code on this PC) --------------------------------------------------
+
+_CLAUDE = {"busy": False}
+
+
+def _claude_exe() -> str | None:
+    exe = shutil.which("claude")
+    if exe:
+        return exe
+    p = Path.home() / ".local" / "bin" / "claude.exe"
+    return str(p) if p.exists() else None
+
+
+def _claude_job(task: str) -> None:
+    """Run one Claude Code request headless; speak the summary, keep the full answer."""
+    folder = get_config_dir() / "claude"
+    folder.mkdir(parents=True, exist_ok=True)
+    prompt = (
+        "Te escribe Cacharro, el asistente de voz de tu usuario, con este encargo suyo: "
+        f"«{task}». Respóndele en español. Empieza con un resumen de una o dos frases, sin "
+        "formato, que se pueda leer en voz alta; después, si hace falta, el detalle. "
+        "No modifiques archivos ni ejecutes programas."
+    )
+    try:
+        r = subprocess.run(
+            [
+                _claude_exe() or "claude",
+                "-p",
+                prompt,
+                "--output-format",
+                "text",
+                # research only: anything else (editing, running commands) is refused
+                "--allowedTools",
+                "WebSearch,WebFetch,Read,Glob,Grep",
+            ],
+            cwd=folder,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            stdin=subprocess.DEVNULL,
+            timeout=900,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        answer = (r.stdout or "").strip()
+        if r.returncode != 0 or not answer:
+            raise RuntimeError((r.stderr or r.stdout or "sin respuesta").strip()[:300])
+    except Exception as exc:
+        logger.warning("Claude failed: %s", exc)
+        push_event("claude", "Claude no ha podido con el encargo. Mira que Claude Code tenga la sesión iniciada en este PC.")
+        return
+    finally:
+        _CLAUDE["busy"] = False
+    (folder / f"respuesta-{datetime.now():%Y%m%d-%H%M%S}.md").write_text(
+        f"# {task}\n\n{answer}\n", encoding="utf-8"
+    )
+    try:
+        from ultron.server.cacharro_api import registrar
+
+        registrar("claude", task, answer)
+    except Exception:
+        pass
+    first = re.split(r"\n\s*\n", answer, maxsplit=1)[0]
+    first = re.sub(r"[#*_`>]+", "", first).strip()[:400]
+    more = " Tienes la respuesta completa en el chat de Cacharro." if len(answer) > len(first) + 40 else ""
+    push_event("claude", f"Claude dice: {first}{more}")
+
+
 def run(name: str, args: dict[str, Any], said: str) -> Any:
+    if name == "ask_claude":
+        task = re.sub(r"\s+", " ", str(args.get("task", ""))).strip()[:2000]
+        # spends the user's Claude plan: only when they ask for Claude by name
+        if not _asked(said, r"\b(claude|claud|clod|clot|cloud|clau)\b"):
+            return "Only use Claude when the user asks for Claude by name."
+        if not task:
+            return "Nothing to ask Claude."
+        if not _claude_exe():
+            return "Claude Code isn't installed on this PC, so I can't ask Claude."
+        if _CLAUDE["busy"]:
+            return "Claude is still working on the previous request; tell the user to wait for it."
+        _CLAUDE["busy"] = True
+        threading.Thread(target=_claude_job, args=(task,), daemon=True, name="cacharro-claude").start()
+        return "Claude is working on it in the background. Tell the user, in one short sentence, that you've passed it to Claude and will tell them when it's done."
     if name == "remember":
         fact = re.sub(r"\s+", " ", str(args.get("fact", ""))).strip()[:300]
         if not _asked(

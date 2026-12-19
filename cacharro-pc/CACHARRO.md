@@ -67,6 +67,14 @@ Mientras el proyecto esté «en pruebas», Google puede pedir volver a conectar 
 
 Si no conectas ninguno, Cacharro sigue pudiendo leer un Google Calendar con su dirección secreta iCal (`GOOGLE_CALENDAR_ICS`) y, para poner eventos, abre Google Calendar con el evento rellenado.
 
+## Pedirle cosas a Claude
+
+Para algo complicado, di **«Cacharro, pregúntale a Claude …»** (o «que lo haga Claude»). Cacharro se lo pasa a
+Claude Code en este PC, con tu propia cuenta de Claude, sin claves nuevas, y sigue atendiéndote mientras tanto.
+Cuando Claude termina, Cacharro te lee el resumen y deja la respuesta completa en el **Chat** (y en
+`%USERPROFILE%\.openjarvis\claude\`). Solo se usa si dices «Claude»; Claude puede buscar en internet y leer, pero no
+cambia archivos ni ejecuta programas. Hace falta tener Claude Code instalado y con la sesión iniciada.
+
 ## Instalar (Windows 10/11)
 
 1. Instala **Python 3.13** desde https://www.python.org/downloads/ (marca *Add python.exe to PATH*).

@@ -419,7 +419,7 @@ function bubble(quien, texto, de) {
 async function loadChat() {
   const d = await api("/api/cacharro/historial").catch(() => ({ mensajes: [] }));
   $("#msgs").innerHTML = "";
-  const de = { voz: "🎙️ por voz", movil: "📱 desde el móvil", pc: "", voz_: "" };
+  const de = { voz: "🎙️ por voz", movil: "📱 desde el móvil", pc: "", voz_: "", claude: "🤖 encargo a Claude" };
   for (const m of d.mensajes) { if (m.tu) bubble("tu", m.tu, de[m.de] || ""); if (m.cacharro) bubble("ca", m.cacharro); }
   if (!d.mensajes.length) bubble("ca", "¡Hola! Escríbeme lo que necesites.");
 }
