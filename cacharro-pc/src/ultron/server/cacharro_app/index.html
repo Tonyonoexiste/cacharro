@@ -35,6 +35,13 @@
 
   /* ---- esfera ---- */
   #t-esfera canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
+  #bolabtn { position: absolute; top: 18px; right: 18px; z-index: 3; display: flex; align-items: center; gap: 8px;
+    padding: 8px 14px; border-radius: 999px; border: 1px solid var(--line); background: rgba(6,10,14,.75);
+    color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; }
+  #bolabtn:hover { border-color: var(--c); }
+  #bolabtn i { width: 10px; height: 10px; border-radius: 50%; background: #444; }
+  #bolabtn.on { color: var(--c); border-color: var(--c); }
+  #bolabtn.on i { background: var(--c); box-shadow: 0 0 8px var(--c); }
   #sub { position: absolute; left: 50%; bottom: 5vh; transform: translateX(-50%); width: min(760px, 86vw);
     text-align: center; pointer-events: none; }
   #estado { color: var(--c); letter-spacing: .28em; text-transform: uppercase; font-size: 12px; opacity: .85; }
@@ -101,6 +108,7 @@
 <main>
   <section class="tab on" id="t-esfera">
     <canvas id="esfera"></canvas>
+    <button id="bolabtn" title="Enciende o apaga la bola flotante del escritorio"><i></i><span>Bola flotante</span></button>
     <div id="nombre">CACHARRO</div>
     <div id="sub">
       <div id="estado">Conectando…</div>
@@ -354,7 +362,7 @@ function tab(name) {
   document.body.className = "tab-" + name;
   if (name === "chat") loadChat();
   if (name === "ajustes" || name === "movil") loadAjustes();
-  if (name === "color") api("/api/cacharro/desktop").then((d) => $("#bola").checked = d.bola !== false).catch(() => {});
+  if (name === "color") api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
   if (name === "color") mini.state = "speaking";
 }
 document.querySelectorAll("#rail button").forEach((b) => b.onclick = () => tab(b.dataset.tab));
@@ -408,8 +416,18 @@ for (const [n, c, a] of PALETAS) { const b = document.createElement("button"); b
   b.innerHTML = `<i style="background:radial-gradient(circle,#fff 0 15%,${c} 45%,${c}00 72%);box-shadow:0 0 12px ${c}"></i>${n}`;
   b.onclick = () => saveColor(c, a); $("#swatches").appendChild(b); }
 async function saveColor(c, a) { applyColors(c, a); try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ color: c, acento: a }) }); } catch {} }
-$("#bola").onchange = async () => { try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ bola: $("#bola").checked }) }); } catch {} };
-api("/api/cacharro/desktop").then((d) => $("#bola").checked = d.bola !== false).catch(() => {});
+function pintaBola(on) {
+  $("#bola").checked = on;
+  $("#bolabtn").classList.toggle("on", on);
+  $("#bolabtn span").textContent = on ? "Bola flotante: encendida" : "Bola flotante: apagada";
+}
+async function ponBola(on) {
+  pintaBola(on);
+  try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ bola: on }) }); } catch { pintaBola(!on); }
+}
+$("#bola").onchange = () => ponBola($("#bola").checked);
+$("#bolabtn").onclick = (e) => { e.stopPropagation(); ponBola(!$("#bola").checked); };
+api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
 $("#cpick").onchange = () => saveColor($("#cpick").value, LOOK.acento);
 $("#apick").onchange = () => saveColor(LOOK.color, $("#apick").value);
 
