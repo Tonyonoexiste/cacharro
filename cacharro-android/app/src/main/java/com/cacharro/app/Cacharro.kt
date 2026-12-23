@@ -69,8 +69,8 @@ object Cacharro {
     fun guardarAjustes(ctx: Context, cambios: JSONObject) =
         request(ctx, "/api/cacharro/ajustes", cambios, 15000, "PUT")
     /** La imagen que sustituye a la esfera (PNG). Bloqueante. */
-    fun imagen(ctx: Context): ByteArray {
-        val conn = URL(server(ctx) + "/api/cacharro/imagen").openConnection() as HttpURLConnection
+    fun imagen(ctx: Context, path: String = "imagen"): ByteArray {
+        val conn = URL(server(ctx) + "/api/cacharro/" + path).openConnection() as HttpURLConnection
         conn.connectTimeout = 8000; conn.readTimeout = 20000
         conn.setRequestProperty("X-Cacharro-Token", token(ctx))
         if (conn.responseCode != 200) throw IllegalStateException("No hay imagen")
@@ -78,7 +78,9 @@ object Cacharro {
     }
     fun ponerImagen(ctx: Context, base64: String) =
         request(ctx, "/api/cacharro/imagen", JSONObject().put("datos", base64), 40000)
-    fun quitarImagen(ctx: Context) = request(ctx, "/api/cacharro/imagen/quitar", JSONObject(), 10000)
+    fun imagenes(ctx: Context) = request(ctx, "/api/cacharro/imagenes", null, 10000)
+    /** imagen/quitar, imagen/fondo, imagen/boca, imagenes/usar, imagenes/borrar: todas devuelven el estado y el historial. */
+    fun imagenOrden(ctx: Context, orden: String, datos: JSONObject) = request(ctx, "/api/cacharro/$orden", datos, 40000)
     fun imagenVer(ctx: Context) = prefs(ctx).getLong("imagen", 0L)
     fun imagenBoca(ctx: Context) = prefs(ctx).getString("boca", "[]")!!
     fun setImagen(ctx: Context, ver: Long, boca: String) =

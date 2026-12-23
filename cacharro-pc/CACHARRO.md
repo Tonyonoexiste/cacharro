@@ -31,7 +31,11 @@ Sigue teniendo todo lo de OpenUltron: reconoce solo **tu voz** (di "aprende mi v
 
 El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia en todos.
 
-**Tu imagen en lugar de la esfera:** en la pestaña **Color**, pega una imagen con Ctrl + V (o arrástrala, o elígela) y haz clic donde tiene la boca. Al hablar, la imagen abre y cierra la boca; si eliges «Sin boca», solo se mueve. Sale en la ventana del PC, en la bola flotante y en el móvil (desde el móvil también se puede elegir). Va mejor una cara de frente en PNG con el fondo transparente. Se guarda en este PC, en `%USERPROFILE%\.openjarvis\cacharro-imagen.png`. En la bola la boca sigue el volumen real de la voz; en la ventana y en el móvil el movimiento es simulado.
+**Tu imagen en lugar de la esfera:** en la pestaña **Color**, pega una imagen con Ctrl + V (o arrástrala, o elígela). Cacharro le quita el fondo, la guarda en PNG y busca la boca; al hablar, la abre y la cierra. Sale en la ventana del PC, en la bola flotante y en el móvil (desde el móvil también se puede elegir).
+- Si la boca no queda bien, haz clic donde esté, o pulsa **«Buscar la boca con Gemini»**, que va mejor con dibujos y animales. Solo ese botón envía la imagen a Google; lo demás se hace en este PC.
+- Con **«Quitar el fondo»** puedes volver a ponerle su fondo.
+- **Historial:** todas las imágenes quedan debajo; pulsa una para usarla o ✕ para borrarla. Están en `%USERPROFILE%\.openjarvis\cacharro-imagenes`.
+- En la bola la boca sigue el volumen real de la voz; en la ventana y en el móvil el movimiento es simulado.
 
 ## Cuentas: correo y calendario (Google y Microsoft)
 

@@ -212,6 +212,7 @@ class MainActivity : Activity() {
             t.setTypeface(null, if (n == name) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
         if (name == "ajustes") loadAjustes()
+        if (name == "color") cargarHistorial()
         if (name == "chat") scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
 
@@ -335,9 +336,17 @@ class MainActivity : Activity() {
             startActivityForResult(Intent.createChooser(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), "Elige una imagen"), REQ_IMAGEN)
         }
         findViewById<Button>(R.id.imgQuitar).setOnClickListener {
-            android.app.AlertDialog.Builder(this).setMessage("¿Quitar la imagen y volver a la esfera?")
-                .setPositiveButton("Quitar") { _, _ -> imagenEnPc("Has vuelto a la esfera") { Cacharro.quitarImagen(this) } }
-                .setNegativeButton("Cancelar", null).show()
+            orden("Has vuelto a la esfera. La imagen sigue en el historial", "imagen/quitar", JSONObject())
+        }
+        findViewById<Button>(R.id.bocaBuscar).setOnClickListener {
+            imgMsg("Buscando la boca…"); orden("Boca encontrada. Arriba ves cómo habla", "imagen/boca", JSONObject().put("gemini", false))
+        }
+        findViewById<Button>(R.id.bocaGemini).setOnClickListener {
+            imgMsg("Preguntando a Gemini…"); orden("Gemini ha encontrado la boca", "imagen/boca", JSONObject().put("gemini", true))
+        }
+        findViewById<Switch>(R.id.fondoSw).setOnClickListener {
+            val q = (it as Switch).isChecked
+            imgMsg("Un momento…"); orden(if (q) "Fondo quitado" else "La imagen lleva otra vez su fondo", "imagen/fondo", JSONObject().put("quitar", q))
         }
         findViewById<Button>(R.id.bocaQuitar).setOnClickListener { ponBoca(floatArrayOf()) }
         val bar = findViewById<android.widget.SeekBar>(R.id.bocaAncho)
@@ -445,16 +454,82 @@ class MainActivity : Activity() {
         ui.postDelayed(job, 400)
     }
 
-    private fun imagenEnPc(ok: String, llamada: () -> JSONObject) {
+    private fun orden(ok: String, orden: String, datos: JSONObject) = imagenEnPc({ ok }) { Cacharro.imagenOrden(this, orden, datos) }
+
+    private fun imagenEnPc(ok: (JSONObject) -> String, llamada: () -> JSONObject) {
         thread {
-            try { val d = llamada(); runOnUiThread { aplicarImagen(d); imgMsg("✅ $ok") } }
-            catch (e: Exception) { runOnUiThread { imgMsg("❌ ${e.message}") } }
+            try {
+                val d = llamada()
+                runOnUiThread {
+                    bocaJob?.let { ui.removeCallbacks(it) }; bocaPend = false
+                    aplicarImagen(d); pintaHistorial(d); imgMsg("✅ " + ok(d))
+                }
+            } catch (e: Exception) { runOnUiThread { imgMsg("❌ ${e.message}"); cargarHistorial() } }
+        }
+    }
+
+    // el historial: las imágenes están en el PC; aquí solo sus miniaturas
+    private val minis = HashMap<String, Bitmap>()
+
+    private fun cargarHistorial() {
+        if (Cacharro.server(this).isEmpty()) return
+        thread {
+            try { val d = Cacharro.imagenes(this); runOnUiThread { aplicarImagen(d); pintaHistorial(d) } } catch (_: Exception) { }
+        }
+    }
+
+    private fun pintaHistorial(d: JSONObject) {
+        val ids = d.optJSONArray("historial") ?: return
+        val usada = d.optString("id")
+        val sw = findViewById<Switch>(R.id.fondoSw)
+        sw.isChecked = d.optBoolean("sin_fondo")
+        sw.visibility = if (d.optBoolean("recortable")) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.histBox).visibility = if (ids.length() == 0) View.GONE else View.VISIBLE
+        val fila = findViewById<android.widget.LinearLayout>(R.id.histList)
+        fila.removeAllViews()
+        for (i in 0 until ids.length()) {
+            val id = ids.getString(i)
+            val col = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            val foto = android.widget.ImageView(this).apply {
+                contentDescription = "Usar la imagen ${i + 1}" + if (id == usada) " (en uso)" else ""
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                setPadding(dp(6), dp(6), dp(6), dp(6))
+                background = GradientDrawable().apply {
+                    setColor(getColor(R.color.panel)); cornerRadius = dp(12).toFloat()
+                    setStroke(dp(2), if (id == usada) Color.parseColor(Cacharro.color(this@MainActivity)) else getColor(R.color.line))
+                }
+                setOnClickListener { orden("Imagen cambiada", "imagenes/usar", JSONObject().put("id", id)) }
+            }
+            col.addView(foto, android.widget.LinearLayout.LayoutParams(dp(88), dp(88)))
+            col.addView(Button(this, null, 0, R.style.Btn).apply {
+                text = "Borrar"
+                contentDescription = "Borrar la imagen ${i + 1}"
+                setOnClickListener {
+                    android.app.AlertDialog.Builder(this@MainActivity).setMessage("¿Borrar esta imagen del historial? No se puede deshacer.")
+                        .setPositiveButton("Borrar") { _, _ -> orden("Imagen borrada", "imagenes/borrar", JSONObject().put("id", id)) }
+                        .setNegativeButton("Cancelar", null).show()
+                }
+            })
+            fila.addView(col, android.widget.LinearLayout.LayoutParams(-2, -2).apply { marginEnd = dp(8) })
+            val clave = if (id == usada) "$id/${d.optLong("imagen")}" else id
+            val ya = minis[clave]
+            if (ya != null) foto.setImageBitmap(ya) else thread {
+                try {
+                    val b = Cacharro.imagen(this, "imagenes/$id/mini")
+                    val bmp = BitmapFactory.decodeByteArray(b, 0, b.size)
+                    // tras quitar o poner el fondo, la miniatura vieja ya no vale
+                    if (bmp != null) runOnUiThread { minis[clave] = bmp; minis[id] = bmp; foto.setImageBitmap(bmp) }
+                } catch (_: Exception) { }
+            }
         }
     }
 
     private fun subirImagen(uri: Uri) {
-        imgMsg("Guardando la imagen…")
-        imagenEnPc("Imagen puesta. Ahora toca su boca") {
+        imgMsg("Quitando el fondo y buscando la boca…")
+        imagenEnPc({ d ->
+            "Imagen puesta" + (if (d.optBoolean("sin_fondo")) " y sin fondo. " else ". ") +
+                if ((d.optJSONArray("boca")?.length() ?: 0) == 3) "He encontrado la boca" else "No encuentro la boca: tócala o prueba con Gemini"
+        }) {
             val src = if (Build.VERSION.SDK_INT >= 28) android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver, uri)) { d, info, _ ->
                     d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
                     val k = 1000f / maxOf(info.size.width, info.size.height)

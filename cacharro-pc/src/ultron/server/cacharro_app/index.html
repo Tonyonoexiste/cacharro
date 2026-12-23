@@ -100,6 +100,15 @@
   .sw button.on { border-color: var(--c); color: var(--text); }
   #suelta { border: 2px dashed var(--line); border-radius: 14px; padding: 26px 16px; text-align: center; cursor: pointer; color: var(--dim); }
   #suelta:hover, #suelta.on, #suelta:focus-visible { border-color: var(--c); color: var(--text); outline: none; }
+  #hist { display: flex; flex-wrap: wrap; gap: 10px; }
+  #hist div { position: relative; }
+  #hist .foto { width: 92px; height: 92px; padding: 4px; border-radius: 14px; border: 2px solid var(--line); background: #060a0e; cursor: pointer; }
+  #hist .foto.on { border-color: var(--c); }
+  #hist .foto:hover, #hist .foto:focus-visible { border-color: var(--text); outline: none; }
+  #hist .foto img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  #hist .fuera { position: absolute; top: -6px; right: -6px; width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--line);
+    background: #12181f; color: var(--text); cursor: pointer; font: inherit; font-size: 13px; line-height: 1; padding: 0; }
+  #hist .fuera:hover, #hist .fuera:focus-visible { border-color: #ff4d4d; color: #ff6b6b; outline: none; }
   #bocac { display: block; margin: 12px auto; max-width: 100%; cursor: crosshair; border-radius: 10px; background: #060a0e; }
   #mini { width: 230px; height: 230px; float: right; margin: -8px 0 0 16px; }
   input[type=color] { width: 48px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: none; padding: 2px; }
@@ -155,17 +164,23 @@
     </div>
     <div class="card" id="imgcard">
       <h2>Tu imagen en lugar de la esfera</h2>
-      <div id="suelta" tabindex="0" role="button">Pega aquí una imagen con <b>Ctrl + V</b>, arrástrala o haz clic para elegirla<br><span class="hint">PNG, JPG o WebP. Lo mejor: una cara de frente en PNG con el fondo transparente.</span></div>
+      <div id="suelta" tabindex="0" role="button">Pega aquí una imagen con <b>Ctrl + V</b>, arrástrala o haz clic para elegirla<br><span class="hint">PNG, JPG o WebP. Le quito el fondo y busco la boca yo solo.</span></div>
       <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
       <div id="bocabox" hidden>
-        <p style="margin-top:16px"><b>Haz clic en la boca</b> de la imagen para que la mueva al hablar.</p>
+        <label id="fondol" style="display:flex;gap:10px;align-items:center;margin-top:16px;cursor:pointer">
+          <input type="checkbox" id="fondo" style="width:auto"> Quitar el fondo de la imagen</label>
+        <p style="margin-top:12px">Si la boca no está bien puesta, <b>haz clic donde esté</b>.</p>
         <canvas id="bocac"></canvas>
         <label for="bocaw">Tamaño de la boca</label>
         <input type="range" id="bocaw" min="0.04" max="0.7" step="0.01" value="0.2">
-        <div class="row" style="margin-top:12px"><button class="btn" id="bocano">Sin boca (que solo se mueva)</button>
-          <button class="btn" id="imgno">Quitar la imagen y volver a la esfera</button></div>
+        <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn" id="bocasi">Buscar la boca</button>
+          <button class="btn" id="bocagem">Buscar la boca con Gemini</button>
+          <button class="btn" id="bocano">Sin boca (que solo se mueva)</button>
+          <button class="btn" id="imgno">Volver a la esfera</button></div>
+        <p class="hint">Gemini va mejor con dibujos y animales. Al pulsarlo, esa imagen se envía a Google.</p>
       </div>
       <p class="hint" id="imgmsg" role="status"></p>
+      <div id="histbox" hidden><label>Tus imágenes: pulsa una para usarla o ✕ para borrarla</label><div id="hist"></div></div>
     </div>
   </div></section>
 
@@ -446,7 +461,7 @@ function tab(name) {
   if (name === "chat") loadChat();
   if (name === "ajustes" || name === "movil") loadAjustes();
   if (name === "color") api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
-  if (name === "color") mini.state = "speaking";
+  if (name === "color") { mini.state = "speaking"; api("/api/cacharro/imagenes").then(pintaImagenes).catch(() => {}); }
 }
 document.querySelectorAll("#rail button").forEach((b) => b.onclick = () => tab(b.dataset.tab));
 $("#menu").onclick = () => document.body.classList.add("rail");
@@ -559,15 +574,41 @@ let bocaT; function ponBoca(b, ya) {
     if (bocaPend === b) bocaPend = null;
   }, ya ? 0 : 350);
 }
+let IMGID = "";
+function pintaImagenes(d) {
+  clearTimeout(bocaT); bocaPend = null; IMGID = d.id; setImagen(d.imagen, d.boca); pintaBoca();
+  $("#fondo").checked = !!d.sin_fondo; $("#fondol").style.display = d.recortable ? "flex" : "none";
+  $("#histbox").hidden = !d.historial.length; $("#hist").innerHTML = "";
+  d.historial.forEach((id, i) => {
+    const c = document.createElement("div"), f = document.createElement("button"), x = document.createElement("button"), im = new Image();
+    f.className = "foto" + (id === d.id ? " on" : ""); f.title = "Usar esta imagen"; f.setAttribute("aria-pressed", id === d.id);
+    im.alt = "Imagen " + (i + 1); im.src = `/api/cacharro/imagenes/${id}/mini?v=${id === d.id ? d.imagen : 0}`; f.appendChild(im);
+    f.onclick = () => conImagen("imagenes/usar", { id }, "Imagen cambiada.");
+    x.className = "fuera"; x.textContent = "✕"; x.title = "Borrar esta imagen"; x.setAttribute("aria-label", "Borrar la imagen " + (i + 1));
+    x.onclick = () => { if (confirm("¿Borrar esta imagen del historial? No se puede deshacer.")) conImagen("imagenes/borrar", { id }, "Imagen borrada."); };
+    c.append(f, x); $("#hist").appendChild(c);
+  });
+}
+async function conImagen(ruta, datos, ok, espera) {
+  if (espera) $("#imgmsg").textContent = espera;
+  try { pintaImagenes(await api("/api/cacharro/" + ruta, { method: "POST", body: JSON.stringify(datos) })); $("#imgmsg").textContent = "✓ " + ok; return true; }
+  catch (e) { $("#imgmsg").textContent = "✗ " + e.message; return false; }
+}
+$("#fondo").onchange = async () => { const q = $("#fondo").checked;
+  if (!await conImagen("imagen/fondo", { quitar: q }, q ? "Fondo quitado." : "La imagen lleva otra vez su fondo.", "Un momento…")) $("#fondo").checked = !q; };
+$("#bocasi").onclick = () => conImagen("imagen/boca", { gemini: false }, "Boca encontrada. Arriba ves cómo habla.", "Buscando la boca…");
+$("#bocagem").onclick = () => conImagen("imagen/boca", { gemini: true }, "Gemini ha encontrado la boca. Arriba ves cómo habla.", "Preguntando a Gemini…");
 async function ponImagen(f) {
   if (!f) return;
   if (!f.type.startsWith("image/")) { $("#imgmsg").textContent = "✗ Eso no es una imagen."; return; }
   if (f.size > 20e6) { $("#imgmsg").textContent = "✗ Esa imagen pesa más de 20 MB."; return; }
-  $("#imgmsg").textContent = "Guardando la imagen…";
+  $("#imgmsg").textContent = "Quitando el fondo y buscando la boca…";
   try {
     const datos = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(new Error("No puedo leer esa imagen")); r.readAsDataURL(f); });
     const d = await api("/api/cacharro/imagen", { method: "POST", body: JSON.stringify({ datos }) });
-    setImagen(d.imagen, d.boca); $("#imgmsg").textContent = "✓ Imagen puesta. Ahora haz clic en su boca.";
+    pintaImagenes(d);
+    $("#imgmsg").textContent = "✓ Imagen puesta" + (d.sin_fondo ? " y sin fondo" : d.recortable ? ", pero no he sabido quitarle el fondo" : "") + ". "
+      + (d.boca.length ? "He encontrado la boca: arriba ves cómo habla." : "No encuentro la boca: haz clic donde esté o prueba con Gemini.");
   } catch (e) { $("#imgmsg").textContent = "✗ " + e.message; }
 }
 $("#suelta").onclick = () => $("#imgfile").click();
@@ -586,11 +627,7 @@ $("#bocac").onclick = (e) => { const r = $("#bocac").getBoundingClientRect(), li
   ponBoca([lim((e.clientX - r.left) / r.width), lim((e.clientY - r.top) / r.height), Number($("#bocaw").value)], true); };
 $("#bocaw").oninput = () => { if (IMG.boca.length) ponBoca([IMG.boca[0], IMG.boca[1], Number($("#bocaw").value)]); };
 $("#bocano").onclick = () => ponBoca([], true);
-$("#imgno").onclick = async () => {
-  if (!confirm("¿Quitar la imagen y volver a la esfera?")) return;
-  try { const d = await api("/api/cacharro/imagen/quitar", { method: "POST", body: "{}" }); setImagen(d.imagen, d.boca); $("#imgmsg").textContent = "✓ Has vuelto a la esfera."; }
-  catch (e) { $("#imgmsg").textContent = "✗ " + e.message; }
-};
+$("#imgno").onclick = () => conImagen("imagen/quitar", {}, "Has vuelto a la esfera. La imagen sigue guardada aquí abajo.");
 $("#cpick").onchange = () => saveColor($("#cpick").value, LOOK.acento);
 $("#apick").onchange = () => saveColor(LOOK.color, $("#apick").value);
 

@@ -16,8 +16,15 @@ GET  /api/cacharro/calendarios connected calendars (Google and Outlook) and the 
 POST /api/cacharro/calendarios {"tipo":"google"|"outlook"}  connect one (Google opens this PC's browser)
 POST /api/cacharro/calendarios/quitar {"tipo","cuenta"}  disconnect one
 GET  /api/cacharro/imagen      the picture shown instead of the sphere (404: the sphere)
-POST /api/cacharro/imagen {"datos": base64}  set it; its mouth goes in PUT ajustes "boca"
-POST /api/cacharro/imagen/quitar  back to the sphere
+POST /api/cacharro/imagen {"datos": base64}  add one and use it: its background is removed and its
+                               mouth found. The mouth can be moved with PUT ajustes "boca"
+POST /api/cacharro/imagen/quitar  back to the sphere (the picture stays in the history)
+POST /api/cacharro/imagen/fondo {"quitar": bool}  with or without its background
+POST /api/cacharro/imagen/boca {"gemini": bool}   find its mouth again (gemini: sends it to Google)
+GET  /api/cacharro/imagenes    the history, newest first
+GET  /api/cacharro/imagenes/{id}/mini  a small PNG
+POST /api/cacharro/imagenes/usar {"id"}    use one again
+POST /api/cacharro/imagenes/borrar {"id"}  delete one for good
 
 From another device every request needs the phone key (X-Cacharro-Token or
 X-Ultron-Phone): phone_link.guard_middleware checks it, looking at the
@@ -40,7 +47,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 logger = logging.getLogger(__name__)
@@ -57,7 +64,9 @@ _EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
 _LOG: list[dict[str, Any]] = []
 
 DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True,
-            "imagen": 0, "boca": []}  # imagen: when the picture was set (0 = the sphere); boca: [x, y, width], 0..1
+            "imagen": 0, "imagen_id": "", "boca": []}
+# imagen: changes whenever the picture does (0 = the sphere); imagen_id: which one of the history;
+# boca: [x, y, width], 0..1
 VOCES = {
     "es-ES-AlvaroNeural": "Álvaro (España)",
     "es-ES-ElviraNeural": "Elvira (España)",
@@ -339,22 +348,150 @@ def poner_imagen(req: _Imagen, request: Request) -> dict[str, Any]:
     from ultron import cacharro_imagen
 
     try:
-        cacharro_imagen.guardar(base64.b64decode(req.datos.split(",", 1)[-1]))
-    except ValueError as exc:  # also bad base64
-        raise HTTPException(400, str(exc) if "imagen" in str(exc) else "No puedo leer esa imagen") from exc
-    lk = {**look(), "imagen": int(time.time() * 1000), "boca": []}
-    _save_look(lk)
-    return {"imagen": lk["imagen"], "boca": lk["boca"]}
+        raw = base64.b64decode(req.datos.split(",", 1)[-1])
+    except ValueError as exc:
+        raise HTTPException(400, "No puedo leer esa imagen") from exc
+    with _IMG_LOCK:
+        _rescatar()
+        try:
+            ident, d = cacharro_imagen.anadir(raw)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return _usar(ident)
+
+
+_IMG_LOCK = threading.Lock()
+
+
+def _rescatar() -> None:
+    """The picture set before there was a history goes into it."""
+    from ultron import cacharro_imagen
+
+    lk = look()
+    if lk["imagen"] and not lk["imagen_id"] and cacharro_imagen.ruta().exists():
+        lk["imagen_id"] = cacharro_imagen.rescatar(lk["imagen"], lk["boca"])
+        _save_look(lk)
+
+
+def _imagen_estado() -> dict[str, Any]:
+    from ultron import cacharro_imagen
+
+    lk = look()
+    out = {"imagen": lk["imagen"], "id": lk["imagen_id"], "boca": lk["boca"], "historial": cacharro_imagen.historial()}
+    if lk["imagen_id"]:
+        try:
+            d = cacharro_imagen.datos(lk["imagen_id"])
+            out |= {"sin_fondo": d["sin_fondo"], "recortable": d["recortable"]}
+        except ValueError:
+            pass
+    return out
+
+
+def _usar(ident: str) -> dict[str, Any]:
+    from ultron import cacharro_imagen
+
+    d = cacharro_imagen.usar(ident)
+    # always a new number, so every app fetches the picture again
+    _save_look({**look(), "imagen": time.time_ns() // 1_000_000, "imagen_id": ident, "boca": d["boca"]})
+    return _imagen_estado()
+
+
+def _con_imagen(fn) -> dict[str, Any]:  # noqa: ANN001
+    """Change the picture in use with fn(id), and show it."""
+    with _IMG_LOCK:
+        _rescatar()
+        ident = look()["imagen_id"]
+        if not ident:
+            raise HTTPException(400, "Primero pon una imagen")
+        try:
+            fn(ident)
+            return _usar(ident)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+
+class _Fondo(BaseModel):
+    quitar: bool
+
+
+class _BuscaBoca(BaseModel):
+    gemini: bool = False
+
+
+class _ImagenId(BaseModel):
+    id: str = Field(..., max_length=20)
 
 
 @router.post("/api/cacharro/imagen/quitar")
 def quitar_imagen(request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
+    with _IMG_LOCK:
+        _rescatar()
+        _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": []})
+        return _imagen_estado()
+
+
+@router.post("/api/cacharro/imagen/fondo")
+def fondo_imagen(req: _Fondo, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
     from ultron import cacharro_imagen
 
-    _save_look({**look(), "imagen": 0, "boca": []})
-    cacharro_imagen.ruta().unlink(missing_ok=True)
-    return {"imagen": 0, "boca": []}
+    return _con_imagen(lambda i: cacharro_imagen.fondo(i, req.quitar))
+
+
+@router.post("/api/cacharro/imagen/boca")
+def boca_imagen(req: _BuscaBoca, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    from ultron import cacharro_imagen
+
+    return _con_imagen(lambda i: cacharro_imagen.boca_auto(i, req.gemini))
+
+
+@router.get("/api/cacharro/imagenes")
+def imagenes(request: Request) -> dict[str, Any]:
+    _guard(request)
+    with _IMG_LOCK:
+        _rescatar()
+        return _imagen_estado()
+
+
+@router.get("/api/cacharro/imagenes/{ident}/mini")
+def mini_imagen(ident: str, request: Request) -> Response:
+    _guard(request)
+    from ultron import cacharro_imagen
+
+    try:
+        return Response(cacharro_imagen.miniatura(ident), media_type="image/png", headers={"Cache-Control": "no-store"})
+    except (ValueError, OSError) as exc:
+        raise HTTPException(404, "Esa imagen ya no está") from exc
+
+
+@router.post("/api/cacharro/imagenes/usar")
+def usar_imagen(req: _ImagenId, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    with _IMG_LOCK:
+        _rescatar()
+        try:
+            return _usar(req.id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/api/cacharro/imagenes/borrar")
+def borrar_imagen(req: _ImagenId, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    from ultron import cacharro_imagen
+
+    with _IMG_LOCK:
+        _rescatar()
+        try:
+            cacharro_imagen.borrar(req.id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        if look()["imagen_id"] == req.id:  # it was the one showing: back to the sphere
+            _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": []})
+            cacharro_imagen.ruta().unlink(missing_ok=True)
+        return _imagen_estado()
 
 
 # -- settings ---------------------------------------------------------------------------------
@@ -473,6 +610,13 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         if req.boca and not (len(req.boca) == 3 and all(0 <= v <= 1 for v in req.boca) and req.boca[2] >= 0.02):
             raise HTTPException(400, "Posición de la boca no válida")
         lk["boca"] = [round(v, 4) for v in req.boca]
+        if lk["imagen_id"]:
+            from ultron import cacharro_imagen
+
+            try:
+                cacharro_imagen.poner_boca(lk["imagen_id"], lk["boca"])
+            except ValueError:
+                pass
     _save_look(lk)
     return ajustes(request)
 
