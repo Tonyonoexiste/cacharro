@@ -14,7 +14,6 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import org.json.JSONObject
 import org.vosk.Model
 import org.vosk.Recognizer
@@ -164,18 +163,12 @@ class ListenService : Service(), RecognitionListener {
 
     private fun say(text: String) {
         Cacharro.setStatus("hablando")
-        val t = tts
-        if (t == null) { resume(); return }
-        t.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(id: String?) {}
-            override fun onDone(id: String?) = resume()
-            @Deprecated("Deprecated in Java") override fun onError(id: String?) = resume()
-        })
-        if (t.speak(text, TextToSpeech.QUEUE_FLUSH, null, "r") != TextToSpeech.SUCCESS) resume()
+        Voz.decir(this, text, tts) { resume() }
     }
 
     private fun resume() {
         Thread.sleep(300)  // que no se oiga a sí mismo
+        if (model == null) return  // ya no escucha
         busy = false
         speech?.setPause(false)
         Cacharro.setStatus("escuchando")
@@ -202,6 +195,7 @@ class ListenService : Service(), RecognitionListener {
     }
 
     override fun onDestroy() {
+        Voz.callar()
         speech?.stop(); speech?.shutdown(); speech = null
         model?.close(); model = null
         tts?.shutdown(); tts = null

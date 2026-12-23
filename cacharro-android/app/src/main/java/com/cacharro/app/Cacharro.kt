@@ -68,6 +68,18 @@ object Cacharro {
     fun ajustes(ctx: Context) = request(ctx, "/api/cacharro/ajustes", null, 10000)
     fun guardarAjustes(ctx: Context, cambios: JSONObject) =
         request(ctx, "/api/cacharro/ajustes", cambios, 15000, "PUT")
+    /** Ese texto dicho con la voz elegida en el PC (MP3). Bloqueante. */
+    fun voz(ctx: Context, texto: String): ByteArray {
+        val conn = URL(server(ctx) + "/api/cacharro/voz").openConnection() as HttpURLConnection
+        conn.connectTimeout = 5000; conn.readTimeout = 15000
+        conn.setRequestProperty("X-Cacharro-Token", token(ctx))
+        conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
+        conn.doOutput = true
+        conn.outputStream.use { it.write(JSONObject().put("texto", texto.take(4000)).toString().toByteArray()) }
+        if (conn.responseCode != 200) throw IllegalStateException("sin voz")
+        return conn.inputStream.use { it.readBytes() }
+    }
+
     /** La imagen que sustituye a la esfera (PNG). Bloqueante. */
     fun imagen(ctx: Context, path: String = "imagen"): ByteArray {
         val conn = URL(server(ctx) + "/api/cacharro/" + path).openConnection() as HttpURLConnection

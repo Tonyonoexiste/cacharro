@@ -397,6 +397,9 @@ class Mouth:
         threading.Thread(target=self._loop, daemon=True, name="ultron-mouth").start()
 
     def say(self, text: str) -> None:
+        from ultron.ultron_voice import hablable
+
+        text = hablable(text)  # Cacharro: no emojis or asterisks read aloud
         if re.search(r"[a-z0-9]", text, re.I):
             self.q.put((self.gen, text))
 
@@ -513,7 +516,8 @@ class Brain:
     SYSTEM = (
         "Eres Cacharro, el asistente personal del usuario, como Jarvis pero en casa. "
         "Hablas en español de España, con calma, seguridad, precisión y un punto de humor. "
-        "Hablas en voz alta: responde en una a tres frases cortas, sin listas ni markdown."
+        "Hablas en voz alta: responde en una a tres frases cortas, como quien charla con un amigo, "
+        "sin listas, emojis, asteriscos ni markdown."
     )
 
     def __init__(self, mouth: Mouth):
@@ -550,7 +554,7 @@ class Brain:
                     # Cacharro: the first sentence at once (a fast start); after that whole
                     # groups of sentences, so the voice flows instead of stopping at each dot.
                     while m := re.match(
-                        r"^([\s\S]*?[.!?…।])(\s+)" if not said else r"^([\s\S]{140,}?[.!?…।])(\s+)",
+                        r"^([\s\S]*?[.!?…।])(?<!\b\d\.)(\s+)" if not said else r"^([\s\S]{140,}?[.!?…।])(?<!\b\d\.)(\s+)",
                         pending,
                     ):
                         self.mouth.say(_persona(m.group(1)))
@@ -1106,6 +1110,7 @@ class Widget:
         self.menu = tk.Menu(self.win, tearoff=0)
         self.menu.add_command(label="Abrir Cacharro", command=lambda: self.app.click())
         self.menu.add_command(label="Escúchame", command=lambda: self.app.listen_now())
+        self.menu.add_command(label="Cállate", command=lambda: self.app.callar())
         self.menu.add_command(label="Conectar el móvil", command=show_phone_info)
         self.menu.add_command(label="Ocultar la bola", command=app.toggle_widget)
         for ev, fn in (
@@ -1529,6 +1534,7 @@ class UltronApp:
         return pystray.Menu(
             Item("Abrir Cacharro", lambda *_: self.click(), default=True),
             Item(lambda _i: f"Escúchame (sin decir «oye {cacharro_nombre.nombre()}»)", lambda *_: self.listen_now()),
+            Item("Cállate", lambda *_: self.callar()),
             Item(
                 "Ultron avanzado (necesita Node.js)",
                 lambda *_: open_hud(),
@@ -1595,6 +1601,28 @@ class UltronApp:
         self.conversing = True
         self.mouth.say("¿Sí? Dime.")  # al acabar de hablar escucha unos segundos sin "oye cacharro"
 
+    def callar(self) -> None:
+        """Cacharro: the "Callar" button: stop talking (or preparing the answer) at once."""
+        log.info("Asked to be quiet")
+        self.mouth.stop()
+        self.conversing = False
+
+    def _callar_loop(self) -> None:
+        """The "Callar" button of the window. _events looks every 2 s, too slow to be hushed."""
+        visto = time.time()
+        while True:
+            time.sleep(0.25)
+            if not self.mouth.speaking and self.state not in ("thinking", "speaking"):
+                continue
+            try:
+                at = httpx.get(f"{API}/api/cacharro/callar", timeout=2).json()["at"]
+            except Exception:
+                continue
+            if at > visto:
+                visto = at
+                if time.time() - at < 3:  # not one pressed earlier, when it was already quiet
+                    self.callar()
+
     def toggle_widget(self) -> None:
         self.s["widget"] = not self.s.get("widget", True)
         save_settings(self.s)
@@ -1633,6 +1661,7 @@ class UltronApp:
         # Online as soon as the brain answers; the voice models keep loading in the background.
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
+        threading.Thread(target=self._callar_loop, daemon=True, name="cacharro-callar").start()
         threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()
         self.mouth.say(_persona("Cacharro listo."))
 

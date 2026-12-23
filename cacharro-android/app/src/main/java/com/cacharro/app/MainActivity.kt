@@ -89,6 +89,7 @@ class MainActivity : Activity() {
         // esfera: tocarla = hablar
         sphere.setOnClickListener { dictate() }
         findViewById<Button>(R.id.micBtn).setOnClickListener { dictate() }
+        findViewById<Button>(R.id.callarBtn).setOnClickListener { Voz.callar() }
         listenSw.setOnCheckedChangeListener { _, on ->
             if (on == (Cacharro.status != "apagado" && Cacharro.status != "error")) return@setOnCheckedChangeListener
             if (on) startListening() else ListenService.stop(this)
@@ -240,6 +241,7 @@ class MainActivity : Activity() {
             st == "escuchando" -> "Di «oye ${Cacharro.nombre(this)}»"
             else -> st.replaceFirstChar { it.uppercase() } + "…"
         }
+        findViewById<View>(R.id.callarBtn).visibility = if (sphere.state == "speaking") View.VISIBLE else View.GONE
         listenSw.isChecked = st != "apagado" && st != "error"
         log.text = Cacharro.lines.joinToString("\n")
         if (tab == "chat") scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
@@ -309,7 +311,7 @@ class MainActivity : Activity() {
         status.setTextColor(ci)
         findViewById<View>(R.id.tabLine).setBackgroundColor(Color.argb(90, Color.red(ci), Color.green(ci), Color.blue(ci)))
         val tint = ColorStateList.valueOf(ci)
-        listOf(R.id.micBtn, R.id.sendBtn, R.id.saveBtn, R.id.saveServerBtn).forEach { findViewById<Button>(it).backgroundTintList = tint }
+        listOf(R.id.micBtn, R.id.callarBtn, R.id.sendBtn, R.id.saveBtn, R.id.saveServerBtn).forEach { findViewById<Button>(it).backgroundTintList = tint }
         val grid = findViewById<GridLayout>(R.id.swatches)
         for (i in 0 until grid.childCount) {
             val v = grid.getChildAt(i)
@@ -799,8 +801,7 @@ class MainActivity : Activity() {
             if (speak) {
                 talking = true
                 runOnUiThread { render() }
-                tts?.speak(reply, TextToSpeech.QUEUE_FLUSH, null, "r")
-                ui.postDelayed({ talking = false; render() }, (1500 + reply.length * 65L).coerceAtMost(20000))
+                Voz.decir(this, reply, tts) { runOnUiThread { talking = false; render() } }
             } else runOnUiThread { render() }
         }
     }

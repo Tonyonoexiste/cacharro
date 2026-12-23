@@ -5,6 +5,8 @@ GET  /api/ping                 {"ok": true, "name": "Cacharro"}
 POST /api/chat {"text"}        {"reply": "..."}
 GET  /api/cacharro/estado      voice state, last exchange and colours (for the sphere)
 POST /api/cacharro/escuchar    ask the PC to listen now (no wake word)
+POST /api/cacharro/callar      stop talking on the PC (GET: when it was last asked)
+POST /api/cacharro/voz {"texto","voz"?}  MP3 of the chosen voice saying it (phone, "Probar")
 GET  /api/cacharro/ajustes     settings, secrets masked
 PUT  /api/cacharro/ajustes     change settings (AI provider and key, Gmail, colour, voice)
 GET  /api/cacharro/desktop     what the tray app applies (colour, voice, listen request)
@@ -61,6 +63,7 @@ _LOCK = threading.Lock()
 _LOOK_LOCK = threading.Lock()  # cacharro.json and the pictures: read, change, write
 _LISTEN = {"at": 0.0}
 _APAGAR = {"at": 0.0}
+_CALLAR = {"at": 0.0}
 _EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
 _LOG: list[dict[str, Any]] = []
 
@@ -321,6 +324,43 @@ def escuchar(request: Request) -> dict[str, bool]:
     _guard(request, json_body=True)
     _LISTEN["at"] = time.time()
     return {"ok": True}
+
+
+@router.post("/api/cacharro/callar")
+def callar(request: Request) -> dict[str, bool]:
+    _guard(request, json_body=True)
+    _CALLAR["at"] = time.time()
+    return {"ok": True}
+
+
+@router.get("/api/cacharro/callar")
+def callar_at(request: Request) -> dict[str, float]:
+    _guard(request)
+    return _CALLAR
+
+
+class _Voz(BaseModel):
+    texto: str = Field(min_length=1, max_length=4000)
+    voz: str | None = None
+
+
+@router.post("/api/cacharro/voz")
+def voz(req: _Voz, request: Request) -> Response:
+    """The PC's voice as MP3: the phone speaks with it, and the settings let you hear each one."""
+    _guard(request, json_body=True)
+    from ultron import ultron_voice
+
+    lk = look()
+    if req.voz and req.voz not in voces():
+        raise HTTPException(400, "Voz desconocida")
+    if not re.search(r"\w", ultron_voice.hablable(req.texto)):
+        raise HTTPException(400, "No hay nada que decir")
+    try:
+        audio, sr = ultron_voice.synth(req.texto, req.voz or lk["voz"], float(lk["fx"]))
+        return Response(ultron_voice.wav_bytes(audio, sr, "MP3"), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+    except Exception as exc:
+        logger.warning("Voice for the phone failed: %s", exc)
+        raise HTTPException(503, "La voz no está disponible ahora mismo") from exc
 
 
 @router.post("/api/cacharro/apagar")

@@ -168,11 +168,50 @@ def _azure(text: str, name: str, pitch: str, rate: str) -> bytes:
     return r.content
 
 
-def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
+_LISTA = re.compile(r"^[ \t]*(?:[-*•·–—+]|\d{1,2}[.)])[ \t]+", re.M)
+_EMOTICONO = re.compile(r"(?<!\S)[:;=xX][-']?[)(DPpOo3|*]+(?!\w)")
+
+
+def hablable(text: str) -> str:
+    """The reply as a person would say it: no emojis, asterisks, markdown or web addresses."""
+    import unicodedata
+
+    t = re.sub(r"```[\s\S]*?(```|$)", " ", text)
+    t = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", t)  # [text](link) -> text
+    t = re.sub(r"(https?://|www\.)\S*[^\s.,;:!?)]", "un enlace", t)
+    t = _EMOTICONO.sub(" ", t)
+    t = _LISTA.sub("", t)
+    t = re.sub(r"(?<=\d)\s*[*×]\s*(?=\d)", " por ", t)
+    t = re.sub(r"\s*(→|=>|->|\s[-–—]\s|—)\s*", ", ", t)
+    t = re.sub(r"\s&\s", " y ", t)
+    t = re.sub(r"[*_`~#|<>\\{}\[\]^•]", " ", t)
+    # So/Sk: emojis, arrows, skin tones; Cf/Cs/Co/Me: what joins them. "°" (23 °C) is also So.
+    t = "".join(
+        c for c in t
+        if c == "°" or not (unicodedata.category(c) in ("So", "Sk", "Cf", "Cs", "Co", "Me") or "\ufe00" <= c <= "\ufe0f")
+    )
+    t = re.sub(r"(?<=[^\s.,;:!?…])[ \t]*\n\s*", ". ", t)  # a list line has no full stop: make the pause
+    t = re.sub(r"\s+", " ", t)
+    t = re.sub(r"\s+([.,;:!?…])", r"\1", t)
+    return re.sub(r"^[\s.,;:]+", "", t).strip()
+
+
+def _recorta(x: np.ndarray, sr: int) -> np.ndarray:
+    """The free voices leave ~0.25 s of silence before and ~0.9 s after every piece: that made
+    it stop dead between sentences. Leave a breath."""
+    v = np.abs(x if x.ndim == 1 else x.max(axis=1))
+    alto = np.flatnonzero(v > 0.01 * (float(v.max()) or 1.0)) if len(v) else v
+    if not len(alto):
+        return x
+    return x[max(0, alto[0] - int(0.04 * sr)) : alto[-1] + int(0.28 * sr)]
+
+
+def synth(text: str, voice: str | None = None, k: float | None = None) -> tuple[np.ndarray, int]:
     """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet (Edge TTS)."""
     import edge_tts
     import soundfile as sf
 
+    text = hablable(text)
     name, _, var = (voice or VOICE).partition("@")
     pitch, rate = VARIANTES.get(var, (PITCH, RATE))
     raw = None
@@ -198,7 +237,7 @@ def synth(text: str, voice: str | None = None) -> tuple[np.ndarray, int]:
         return buf
 
     data, sr = sf.read(io.BytesIO(raw or asyncio.run(grab())), dtype="float32")
-    return fx(data, sr), sr
+    return fx(_recorta(data, sr), sr, k), sr
 
 
 def wav_bytes(
@@ -234,6 +273,20 @@ if __name__ == "__main__":
     assert is_hindi("नमस्ते सर")
     assert not is_hindi("It's 12:26 AM. Your latest email is from GitHub.")
     assert not is_hindi("Open my email and read the latest message to me.")
+    for a, b in {
+        "¡Hola! 😊 ¿Qué tal?": "¡Hola! ¿Qué tal?",
+        "**Listo**, *hecho* 👍🏽✨": "Listo, hecho",
+        "Tienes:\n* **Pan**\n- Leche 🥛\n1. Huevos": "Tienes: Pan. Leche. Huevos",
+        "Hace 23 °C, 5 * 3 = 15": "Hace 23 °C, 5 por 3 = 15",
+        "Mira [la web](https://a.es/x_y) o https://b.es/z.": "Mira la web o un enlace.",
+        "Vale :) son 12:30": "Vale son 12:30",
+        "# Hoy\nHace -5 grados – abrígate": "Hoy. Hace -5 grados, abrígate",
+        "👨‍👩‍👧 ❤️ 🇪🇸": "",
+    }.items():
+        assert hablable(a) == b, (a, hablable(a))
+        assert hablable(b) == b, b
+    pad = np.concatenate([np.zeros(sr), tone, np.zeros(sr)])
+    assert abs(len(_recorta(pad, sr)) / sr - 1.32) < 0.02
     print("ultron fx ok")
     if len(sys.argv) > 1:  # python -m ultron.ultron_voice out.wav "text"
         a, r = synth(

@@ -49,6 +49,10 @@
   #apagarbtn { position: absolute; top: 106px; right: 18px; z-index: 3; padding: 8px 14px; border-radius: 999px;
     border: 1px solid var(--line); background: rgba(6,10,14,.75); color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; }
   #apagarbtn:hover { border-color: #ff4d4d; color: #ff6b6b; }
+  #callarbtn { margin-top: 14px; pointer-events: auto; padding: 10px 22px; border-radius: 999px; border: 1px solid var(--line);
+    background: rgba(6,10,14,.75); color: var(--dim); cursor: pointer; font: inherit; font-size: 15px; }
+  #callarbtn:hover, #callarbtn.on { border-color: var(--c); color: var(--text, #fff); }
+  #callarbtn.on { box-shadow: 0 0 14px var(--c); }
   #bolabtn i { width: 10px; height: 10px; border-radius: 50%; background: #444; }
   #bolabtn.on { color: var(--c); border-color: var(--c); }
   #bolabtn.on i { background: var(--c); box-shadow: 0 0 8px var(--c); }
@@ -139,6 +143,7 @@
       <div id="estado">Conectando…</div>
       <div id="dijiste"></div>
       <div id="respuesta"></div>
+      <button id="callarbtn" title="Deja de hablar ahora mismo">🤫 Callar</button>
     </div>
   </section>
 
@@ -254,6 +259,7 @@
       <h2>Voz</h2>
       <label>Voz de <span class="nom">Cacharro</span></label>
       <select id="voz"></select>
+      <div class="row"><button class="btn" id="probarvoz" type="button">▶ Probar esta voz</button><span id="vozmsg" class="hint"></span></div>
       <label>Efecto robótico: <b id="fxv"></b></label>
       <input type="range" id="fx" min="0" max="1.5" step="0.1">
     </div>
@@ -511,7 +517,7 @@ async function poll() {
     const d = await api("/api/cacharro/estado");
     if (version && d.version !== version && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) { location.hash = document.querySelector(".tab.on").id.slice(2); location.reload(); return; }
     version = version || d.version;
-    sphere.state = d.estado; $("#estado").textContent = (STATES[d.estado] || STATES.idle).txt;
+    sphere.state = d.estado; $("#callarbtn").classList.toggle("on", d.estado === "speaking"); $("#estado").textContent = (STATES[d.estado] || STATES.idle).txt;
     pintaNombre(d.nombre);
     if (d.color !== LOOK.color || d.acento !== LOOK.acento) applyColors(d.color, d.acento);
     setImagen(d.imagen, bocaPend || d.boca);
@@ -575,6 +581,21 @@ $("#apagarbtn").onclick = async (e) => {
     document.body.innerHTML = '<p style="color:#8aa;font:16px sans-serif;text-align:center;margin-top:40vh">Cacharro apagado. Puedes cerrar esta ventana.</p>';
     setTimeout(() => window.close(), 800);
   } catch { alert("No se pudo apagar desde aquí. Solo se puede apagar desde el propio ordenador."); }
+};
+$("#callarbtn").onclick = async (e) => {
+  e.stopPropagation(); muestra.pause();
+  try { await api("/api/cacharro/callar", { method: "POST", body: "{}" }); $("#callarbtn").classList.remove("on"); } catch {}
+};
+const muestra = new Audio();
+$("#probarvoz").onclick = async () => {
+  const msg = $("#vozmsg"), b = $("#probarvoz"); muestra.pause(); b.disabled = true; msg.textContent = "Un momento…";
+  try {
+    const r = await fetch("/api/cacharro/voz", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ voz: $("#voz").value, texto: "¡Hola! Así sueno yo. Hoy hace sol, y tienes dos correos nuevos. ¿Quieres que te los lea?" }) });
+    if (!r.ok) throw new Error((await r.json()).detail);
+    muestra.src = URL.createObjectURL(await r.blob()); await muestra.play(); msg.textContent = "Si te gusta, pulsa Guardar.";
+  } catch (e) { msg.textContent = "✗ " + e.message; }
+  b.disabled = false;
 };
 function pintaAuto(on) {
   $("#autobtn").classList.toggle("on", on); $("#bolaauto").checked = on;
