@@ -58,15 +58,18 @@ IDLE_RESET_S = 600  # a new conversation after 10 minutes of silence
 _HISTORY: list[dict[str, Any]] = []
 _LAST = {"at": 0.0}
 _LOCK = threading.Lock()
+_LOOK_LOCK = threading.Lock()  # cacharro.json and the pictures: read, change, write
 _LISTEN = {"at": 0.0}
 _APAGAR = {"at": 0.0}
 _EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
 _LOG: list[dict[str, Any]] = []
 
 DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True,
-            "imagen": 0, "imagen_id": "", "boca": []}
+            "imagen": 0, "imagen_id": "", "boca": [],
+            "personaje": "derecha", "personaje_tam": 0.4}
 # imagen: changes whenever the picture does (0 = the sphere); imagen_id: which one of the history;
-# boca: [x, y, width], 0..1
+# boca: [x, y, width], 0..1; personaje: the corner of the desktop the picture leans out of
+# ("derecha", "izquierda" or "" = inside the ball); personaje_tam: its height, part of the screen's
 VOCES = {
     "es-ES-AlvaroNeural": "Álvaro (España)",
     "es-ES-ElviraNeural": "Elvira (España)",
@@ -351,16 +354,13 @@ def poner_imagen(req: _Imagen, request: Request) -> dict[str, Any]:
         raw = base64.b64decode(req.datos.split(",", 1)[-1])
     except ValueError as exc:
         raise HTTPException(400, "No puedo leer esa imagen") from exc
-    with _IMG_LOCK:
+    with _LOOK_LOCK:
         _rescatar()
         try:
             ident, d = cacharro_imagen.anadir(raw)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return _usar(ident)
-
-
-_IMG_LOCK = threading.Lock()
 
 
 def _rescatar() -> None:
@@ -398,7 +398,7 @@ def _usar(ident: str) -> dict[str, Any]:
 
 def _con_imagen(fn) -> dict[str, Any]:  # noqa: ANN001
     """Change the picture in use with fn(id), and show it."""
-    with _IMG_LOCK:
+    with _LOOK_LOCK:
         _rescatar()
         ident = look()["imagen_id"]
         if not ident:
@@ -425,7 +425,7 @@ class _ImagenId(BaseModel):
 @router.post("/api/cacharro/imagen/quitar")
 def quitar_imagen(request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
-    with _IMG_LOCK:
+    with _LOOK_LOCK:
         _rescatar()
         _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": []})
         return _imagen_estado()
@@ -450,7 +450,7 @@ def boca_imagen(req: _BuscaBoca, request: Request) -> dict[str, Any]:
 @router.get("/api/cacharro/imagenes")
 def imagenes(request: Request) -> dict[str, Any]:
     _guard(request)
-    with _IMG_LOCK:
+    with _LOOK_LOCK:
         _rescatar()
         return _imagen_estado()
 
@@ -469,7 +469,7 @@ def mini_imagen(ident: str, request: Request) -> Response:
 @router.post("/api/cacharro/imagenes/usar")
 def usar_imagen(req: _ImagenId, request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
-    with _IMG_LOCK:
+    with _LOOK_LOCK:
         _rescatar()
         try:
             return _usar(req.id)
@@ -482,7 +482,7 @@ def borrar_imagen(req: _ImagenId, request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
     from ultron import cacharro_imagen
 
-    with _IMG_LOCK:
+    with _LOOK_LOCK:
         _rescatar()
         try:
             cacharro_imagen.borrar(req.id)
@@ -542,6 +542,8 @@ class _Ajustes(BaseModel):
     bola_auto: bool | None = None  # the ball only while you talk to Cacharro
     bola_nombre: bool | None = None  # "CACHARRO" under the floating ball
     boca: list[float] | None = Field(None, max_length=3)  # the picture's mouth; [] = none
+    personaje: str | None = Field(None, pattern="^(derecha|izquierda|)$")
+    personaje_tam: float | None = Field(None, ge=0.15, le=0.8)
 
 
 @router.put("/api/cacharro/ajustes")
@@ -583,41 +585,46 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         keys["AZURE_SPEECH_KEY"] = req.azure_clave.strip()
     if keys:
         _write_keys(keys)
-    lk = look()
-    for campo in ("color", "acento"):
-        v = getattr(req, campo)
-        if v is not None:
-            if not _HEX.match(v):
-                raise HTTPException(400, "Color no válido")
-            lk[campo] = v.lower()
-    if req.voz is not None:
-        if keys.get("AZURE_SPEECH_KEY") or keys.get("AZURE_SPEECH_REGION"):
-            from ultron import ultron_voice
+    with _LOOK_LOCK:  # two quick changes at once must not undo each other
+        lk = look()
+        for campo in ("color", "acento"):
+            v = getattr(req, campo)
+            if v is not None:
+                if not _HEX.match(v):
+                    raise HTTPException(400, "Color no válido")
+                lk[campo] = v.lower()
+        if req.voz is not None:
+            if keys.get("AZURE_SPEECH_KEY") or keys.get("AZURE_SPEECH_REGION"):
+                from ultron import ultron_voice
 
-            ultron_voice.azure_voces(force=True)
-        if req.voz not in voces():
-            raise HTTPException(400, "Voz desconocida")
-        lk["voz"] = req.voz
-    if req.fx is not None:
-        lk["fx"] = round(req.fx, 2)
-    if req.bola is not None:
-        lk["bola"] = req.bola
-    if req.bola_auto is not None:
-        lk["bola_auto"] = req.bola_auto
-    if req.bola_nombre is not None:
-        lk["bola_nombre"] = req.bola_nombre
-    if req.boca is not None:
-        if req.boca and not (len(req.boca) == 3 and all(0 <= v <= 1 for v in req.boca) and req.boca[2] >= 0.02):
-            raise HTTPException(400, "Posición de la boca no válida")
-        lk["boca"] = [round(v, 4) for v in req.boca]
-        if lk["imagen_id"]:
-            from ultron import cacharro_imagen
+                ultron_voice.azure_voces(force=True)
+            if req.voz not in voces():
+                raise HTTPException(400, "Voz desconocida")
+            lk["voz"] = req.voz
+        if req.fx is not None:
+            lk["fx"] = round(req.fx, 2)
+        if req.bola is not None:
+            lk["bola"] = req.bola
+        if req.bola_auto is not None:
+            lk["bola_auto"] = req.bola_auto
+        if req.bola_nombre is not None:
+            lk["bola_nombre"] = req.bola_nombre
+        if req.personaje is not None:
+            lk["personaje"] = req.personaje
+        if req.personaje_tam is not None:
+            lk["personaje_tam"] = round(req.personaje_tam, 2)
+        if req.boca is not None:
+            if req.boca and not (len(req.boca) == 3 and all(0 <= v <= 1 for v in req.boca) and req.boca[2] >= 0.02):
+                raise HTTPException(400, "Posición de la boca no válida")
+            lk["boca"] = [round(v, 4) for v in req.boca]
+            if lk["imagen_id"]:
+                from ultron import cacharro_imagen
 
-            try:
-                cacharro_imagen.poner_boca(lk["imagen_id"], lk["boca"])
-            except ValueError:
-                pass
-    _save_look(lk)
+                try:
+                    cacharro_imagen.poner_boca(lk["imagen_id"], lk["boca"])
+                except ValueError:
+                    pass
+        _save_look(lk)
     return ajustes(request)
 
 

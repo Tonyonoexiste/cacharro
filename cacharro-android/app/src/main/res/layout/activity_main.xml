@@ -198,6 +198,13 @@
                     <TextView style="@style/Section" android:text="Tu imagen en lugar de la esfera" />
                     <Button android:id="@+id/imgElegir" style="@style/Btn" android:layout_width="match_parent" android:text="Elegir una imagen" />
                     <TextView style="@style/Label" android:text="El PC le quita el fondo y busca la boca. Cambia también en el PC." />
+                    <TextView android:id="@+id/imgMsg" style="@style/Label" />
+                    <LinearLayout android:id="@+id/histBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+                        <TextView style="@style/Label" android:text="Historial de tus imágenes: toca una para usarla" />
+                        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content">
+                            <LinearLayout android:id="@+id/histList" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
+                        </HorizontalScrollView>
+                    </LinearLayout>
                     <LinearLayout android:id="@+id/bocaBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
                         <Switch android:id="@+id/fondoSw" android:layout_width="match_parent" android:layout_height="48dp" android:text="Quitar el fondo" android:textColor="@color/text" />
                         <TextView style="@style/Label" android:text="Si la boca no está bien puesta, toca donde esté:" />
@@ -209,13 +216,6 @@
                         <TextView style="@style/Label" android:text="Gemini va mejor con dibujos y animales. Al pulsarlo, esa imagen se envía a Google." />
                         <Button android:id="@+id/bocaQuitar" style="@style/Btn" android:layout_width="match_parent" android:text="Sin boca (que solo se mueva)" />
                         <Button android:id="@+id/imgQuitar" style="@style/Btn" android:layout_width="match_parent" android:text="Volver a la esfera" />
-                    </LinearLayout>
-                    <TextView android:id="@+id/imgMsg" style="@style/Label" />
-                    <LinearLayout android:id="@+id/histBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
-                        <TextView style="@style/Label" android:text="Tus imágenes: toca una para usarla" />
-                        <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content">
-                            <LinearLayout android:id="@+id/histList" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
-                        </HorizontalScrollView>
                     </LinearLayout>
                 </LinearLayout>
             </LinearLayout>

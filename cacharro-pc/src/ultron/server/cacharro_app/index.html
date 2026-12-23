@@ -166,7 +166,14 @@
       <h2>Tu imagen en lugar de la esfera</h2>
       <div id="suelta" tabindex="0" role="button">Pega aquí una imagen con <b>Ctrl + V</b>, arrástrala o haz clic para elegirla<br><span class="hint">PNG, JPG o WebP. Le quito el fondo y busco la boca yo solo.</span></div>
       <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+      <p class="hint" id="imgmsg" role="status"></p>
+      <div id="histbox" hidden><label>Historial de tus imágenes: pulsa una para usarla o ✕ para borrarla</label><div id="hist"></div></div>
       <div id="bocabox" hidden>
+        <label style="margin-top:16px">En el escritorio, tu personaje…</label>
+        <div class="seg" id="esq"><button data-e="izquierda">Sale por la izquierda</button><button data-e="derecha">Sale por la derecha</button><button data-e="">Va dentro de la bola</button></div>
+        <div id="ptambox"><label for="ptam">Tamaño del personaje</label>
+          <input type="range" id="ptam" min="0.15" max="0.8" step="0.05"></div>
+        <p class="hint">Con «Solo al hablar» puesto, sale cuando dices «Cacharro» y se esconde al acabar. Si no, se queda asomado.</p>
         <label id="fondol" style="display:flex;gap:10px;align-items:center;margin-top:16px;cursor:pointer">
           <input type="checkbox" id="fondo" style="width:auto"> Quitar el fondo de la imagen</label>
         <p style="margin-top:12px">Si la boca no está bien puesta, <b>haz clic donde esté</b>.</p>
@@ -179,8 +186,6 @@
           <button class="btn" id="imgno">Volver a la esfera</button></div>
         <p class="hint">Gemini va mejor con dibujos y animales. Al pulsarlo, esa imagen se envía a Google.</p>
       </div>
-      <p class="hint" id="imgmsg" role="status"></p>
-      <div id="histbox" hidden><label>Tus imágenes: pulsa una para usarla o ✕ para borrarla</label><div id="hist"></div></div>
     </div>
   </div></section>
 
@@ -372,19 +377,20 @@ class Sphere {
     if (IMG.el) { // la imagen del usuario en lugar de la esfera
       const habla = this.state === "speaking", want = habla ? Math.min(1, silabas(t)) : 0;
       this.o = (this.o || 0) + (want - (this.o || 0)) * Math.min(1, dt * 22);
-      const halo = g.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 1.25);
-      halo.addColorStop(0, rgba(C, 0.10 + 0.45 * this.e)); halo.addColorStop(1, rgba(C, 0));
-      g.fillStyle = halo; g.beginPath(); g.arc(cx, cy, R * 1.25, 0, 7); g.fill();
-      g.lineWidth = Math.max(2, R * 0.014);
-      if (this.state === "thinking") for (const a of [0, Math.PI]) {
-        g.strokeStyle = rgba(C, 0.9); g.beginPath(); g.arc(cx, cy, R * 1.06, this.ph * 0.9 + a, this.ph * 0.9 + a + 1.5); g.stroke(); }
-      else if (this.state !== "idle") { g.strokeStyle = rgba(C, 0.3 + 0.6 * this.e); g.beginPath(); g.arc(cx, cy, R * 1.06, 0, 7); g.stroke(); }
-      const im = imagenHablando(this.o), iw = IMG.el.naturalWidth, ih = IMG.el.naturalHeight, conBoca = IMG.boca.length > 0;
-      const k = R * 1.75 / Math.max(iw, ih) * (1 + 0.012 * Math.sin(t * 1.5) + (conBoca ? 0.01 : 0.08) * this.o);
+      // el personaje, asomado desde abajo; el estado se nota en la luz que tiene detrás
+      const conBoca = IMG.boca.length > 0, im = imagenHablando(this.o), iw = IMG.el.naturalWidth, ih = IMG.el.naturalHeight;
+      const k = Math.min(W * 0.86 / iw, H * (this.bg ? 0.8 : 0.94) / ih), alto = ih * k, hy = H - alto * 0.6, hr = Math.max(alto, iw * k) * 0.75;
+      const halo = g.createRadialGradient(cx, hy, hr * 0.2, cx, hy, hr);
+      halo.addColorStop(0, rgba(C, 0.12 + 0.45 * this.e)); halo.addColorStop(1, rgba(C, 0));
+      g.fillStyle = halo; g.fillRect(0, 0, W, H);
+      if (this.state === "thinking") for (let i = 0; i < 3; i++) { const r = Math.max(3, alto * 0.014);
+        g.fillStyle = rgba(C, 0.95); g.beginPath(); g.arc(cx + (i - 1) * r * 3.4, Math.max(r * 2, H - alto - r * 3 - Math.abs(Math.sin(t * 4 - i * 0.7)) * r * 1.6), r, 0, 7); g.fill(); }
       g.save(); g.globalAlpha = this.state === "paused" ? 0.5 : 1;
-      g.translate(cx, cy + R * 0.012 * Math.sin(t * 1.1) - R * (conBoca ? 0.01 : 0.03) * this.o);
-      g.rotate((habla ? 0.018 : 0.006) * Math.sin(t * 1.9)); g.scale(k, k);
-      g.drawImage(im, -iw / 2, -ih / 2); g.restore();
+      g.translate(cx, H + alto * (0.03 - 0.006 * Math.sin(t * 1.5) - (conBoca ? 0.008 : 0.05) * this.o));
+      g.rotate((habla ? 0.012 : 0.004) * Math.sin(t * 1.9)); g.scale(k, k);
+      g.drawImage(im, -iw / 2, -ih); g.restore();
+      if (this.bg) { const v = g.createLinearGradient(0, H * 0.72, 0, H);  // para leer los subtítulos encima
+        v.addColorStop(0, "rgba(3,6,10,0)"); v.addColorStop(1, "rgba(3,6,10,.88)"); g.fillStyle = v; g.fillRect(0, H * 0.72, W, H * 0.28); }
       return;
     }
 
@@ -594,6 +600,15 @@ async function conImagen(ruta, datos, ok, espera) {
   try { pintaImagenes(await api("/api/cacharro/" + ruta, { method: "POST", body: JSON.stringify(datos) })); $("#imgmsg").textContent = "✓ " + ok; return true; }
   catch (e) { $("#imgmsg").textContent = "✗ " + e.message; return false; }
 }
+// el personaje del escritorio: por qué esquina sale y su tamaño
+function pintaEsquina(e, tam) {
+  document.querySelectorAll("#esq button").forEach((b) => b.classList.toggle("on", b.dataset.e === e));
+  $("#ptambox").hidden = !e; if (tam) $("#ptam").value = tam;
+}
+const ponPersonaje = async (d) => { try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify(d) }); } catch (e) { $("#imgmsg").textContent = "✗ " + e.message; } };
+document.querySelectorAll("#esq button").forEach((b) => b.onclick = () => { pintaEsquina(b.dataset.e); ponPersonaje({ personaje: b.dataset.e }); });
+$("#ptam").onchange = () => ponPersonaje({ personaje_tam: Number($("#ptam").value) });
+api("/api/cacharro/desktop").then((d) => pintaEsquina(d.personaje, d.personaje_tam)).catch(() => {});
 $("#fondo").onchange = async () => { const q = $("#fondo").checked;
   if (!await conImagen("imagen/fondo", { quitar: q }, q ? "Fondo quitado." : "La imagen lleva otra vez su fondo.", "Un momento…")) $("#fondo").checked = !q; };
 $("#bocasi").onclick = () => conImagen("imagen/boca", { gemini: false }, "Boca encontrada. Arriba ves cómo habla.", "Buscando la boca…");
@@ -627,7 +642,7 @@ $("#bocac").onclick = (e) => { const r = $("#bocac").getBoundingClientRect(), li
   ponBoca([lim((e.clientX - r.left) / r.width), lim((e.clientY - r.top) / r.height), Number($("#bocaw").value)], true); };
 $("#bocaw").oninput = () => { if (IMG.boca.length) ponBoca([IMG.boca[0], IMG.boca[1], Number($("#bocaw").value)]); };
 $("#bocano").onclick = () => ponBoca([], true);
-$("#imgno").onclick = () => conImagen("imagen/quitar", {}, "Has vuelto a la esfera. La imagen sigue guardada aquí abajo.");
+$("#imgno").onclick = () => conImagen("imagen/quitar", {}, "Has vuelto a la esfera. La imagen sigue en el historial.");
 $("#cpick").onchange = () => saveColor($("#cpick").value, LOOK.acento);
 $("#apick").onchange = () => saveColor(LOOK.color, $("#apick").value);
 

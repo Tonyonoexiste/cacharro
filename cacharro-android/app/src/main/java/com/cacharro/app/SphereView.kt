@@ -73,32 +73,30 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     private fun drawImagen(canvas: Canvas, bmp: Bitmap, c: IntArray, t: Float, dt: Float) {
-        val cx = width / 2f; val cy = height / 2f; val r = min(width, height) * 0.46f
+        val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2
         val habla = state == "speaking"
         val want = if (habla) (sin(t * 13) * 0.6f + sin(t * 7.3f + 1) * 0.35f + sin(t * 3.1f) * 0.25f).coerceIn(0f, 1f) else 0f
         open += (want - open) * min(1f, dt * 22)
+        // el personaje, asomado desde abajo; el estado se nota en la luz que tiene detrás
+        val s = min(w * 0.94f / bmp.width, h * 0.9f / bmp.height)
+        val alto = bmp.height * s
+        val hr = maxOf(1f, maxOf(alto, bmp.width * s) * 0.75f)
         paint.style = Paint.Style.FILL
-        paint.shader = RadialGradient(cx, cy, r * 1.08f, argb(c, 0.10f + 0.45f * e), argb(c, 0f), Shader.TileMode.CLAMP)
-        canvas.drawCircle(cx, cy, r * 1.08f, paint)
+        paint.shader = RadialGradient(cx, h - alto * 0.6f, hr, argb(c, 0.12f + 0.45f * e), argb(c, 0f), Shader.TileMode.CLAMP)
+        canvas.drawRect(0f, 0f, w, h, paint)
         paint.shader = null
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = r * 0.014f
-        val rr = r * 1.04f
         if (state == "thinking") {
-            paint.color = argb(c, 0.9f)
-            val a = ph * 0.9f * 57.3f
-            for (i in 0..1) canvas.drawArc(RectF(cx - rr, cy - rr, cx + rr, cy + rr), a + i * 180, 86f, false, paint)
-        } else if (state != "idle") {
-            paint.color = argb(c, 0.3f + 0.6f * e)
-            canvas.drawCircle(cx, cy, rr, paint)
+            val r = maxOf(5f, alto * 0.014f)
+            paint.color = argb(c, 0.95f)
+            for (i in 0..2) canvas.drawCircle(cx + (i - 1) * r * 3.4f, maxOf(r * 2, h - alto - r * 3 - abs(sin(t * 4 - i * 0.7f)) * r * 1.6f), r, paint)
         }
         val conBoca = boca.size == 3
-        val s = r * 1.72f / maxOf(bmp.width, bmp.height) * (1 + 0.012f * sin(t * 1.5f) + (if (conBoca) 0.01f else 0.08f) * open)
         canvas.save()
-        canvas.translate(cx, cy + r * 0.012f * sin(t * 1.1f) - r * (if (conBoca) 0.01f else 0.03f) * open)
-        canvas.rotate((if (habla) 1f else 0.35f) * sin(t * 1.9f))
+        canvas.clipRect(0f, 0f, w, h)
+        canvas.translate(cx, h + alto * (0.03f - 0.006f * sin(t * 1.5f) - (if (conBoca) 0.008f else 0.05f) * open))
+        canvas.rotate((if (habla) 0.7f else 0.25f) * sin(t * 1.9f))
         canvas.scale(s, s)
-        canvas.translate(-bmp.width / 2f, -bmp.height / 2f)
+        canvas.translate(-bmp.width / 2f, -bmp.height.toFloat())
         canvas.drawBitmap(bmp, 0f, 0f, bmpPaint)
         if (conBoca && open > 0.01f) drawBoca(canvas, bmp, open)
         canvas.restore()

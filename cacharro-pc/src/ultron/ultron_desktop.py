@@ -1142,6 +1142,9 @@ class Widget:
             ("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root)),
         ):
             self.canvas.bind(ev, fn)
+        from ultron.cacharro_personaje import Personaje
+
+        self.personaje = Personaje(self.root, lambda: self.app.click(), self.menu)
         self._frame()
 
     def _look_key(self) -> tuple:
@@ -1280,6 +1283,23 @@ class Widget:
             ):
                 self._active_at = now
             visible = now - getattr(self, "_active_at", 0.0) < 1.5
+        # Cacharro: with a picture, the character leans out of a corner instead of the ball
+        s = self.app.s
+        lado = s.get("personaje", "derecha") if s.get("imagen") else ""
+        nivel = None
+        if state == "speaking" or self.app.mouth.busy:
+            nivel = self.app.mouth.level
+            if nivel is None and self.app.mouth.busy:  # the offline voice gives no volume
+                nivel = abs(math.sin(time.time() * 11))
+        try:
+            self.personaje.frame(
+                (s["imagen"], tuple(s.get("boca") or ()), s.get("personaje_tam", 0.4)) if lado else None,
+                lado, visible, state, nivel, (paleta(s.get("orb_color")) or ("", "#ff9a1e"))[1],
+            )
+        except Exception:
+            log.exception("The character failed; back to the ball")
+            s["personaje"] = lado = ""
+        visible = visible and not lado
         if visible != self.shown:
             (self.win.deiconify if visible else self.win.withdraw)()
             self.shown = visible
@@ -1423,6 +1443,7 @@ class UltronApp:
                     self.s["widget_auto"] = bool(c.get("bola_auto"))
                     self.s["widget_name"] = c.get("bola_nombre", True) is not False
                     self.s["boca"], self.s["imagen"] = c.get("boca") or [], c.get("imagen") or 0
+                    self.s["personaje"], self.s["personaje_tam"] = c.get("personaje", "derecha"), c.get("personaje_tam", 0.4)
                     if "bola" in c and bool(c["bola"]) != self.s.get("widget", True):
                         self.s["widget"] = bool(c["bola"])
                         save_settings(self.s)
