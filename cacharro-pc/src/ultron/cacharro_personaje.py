@@ -52,7 +52,15 @@ _gdi.DeleteObject.argtypes = [_H]
 _gdi.DeleteDC.argtypes = [_H]
 
 
-def _pintar(hwnd: int, img: Image.Image, x: int, y: int) -> None:
+def capa(win) -> int:  # noqa: ANN001
+    """Make a Tk window layered (real transparency), out of the taskbar and never taking the
+    keyboard from what you are doing. Tk may undo it when showing the window: call it then."""
+    h = _user.GetParent(win.winfo_id())
+    _user.SetWindowLongW(h, -20, _user.GetWindowLongW(h, -20) | 0x80000 | 0x80 | 0x08000000)
+    return h
+
+
+def pintar(hwnd: int, img: Image.Image, x: int, y: int, alpha: float = 1.0) -> None:
     """Show an RGBA picture as the window, at x, y."""
     a = np.asarray(img, np.uint16)
     bgra = np.empty(a.shape, np.uint8)
@@ -71,7 +79,7 @@ def _pintar(hwnd: int, img: Image.Image, x: int, y: int) -> None:
         old = _gdi.SelectObject(dc, bmp)
         _user.UpdateLayeredWindow(
             hwnd, scr, ctypes.byref(wintypes.POINT(x, y)), ctypes.byref(wintypes.SIZE(w, h)), dc,
-            ctypes.byref(wintypes.POINT(0, 0)), 0, ctypes.byref(_BLEND(0, 0, 255, 1)), 2,
+            ctypes.byref(wintypes.POINT(0, 0)), 0, ctypes.byref(_BLEND(0, 0, round(255 * alpha), 1)), 2,
         )
         _gdi.SelectObject(dc, old)
     finally:
@@ -134,9 +142,7 @@ class Personaje:
         (self.win.deiconify if si else self.win.withdraw)()
         if si:
             self.win.attributes("-topmost", True)
-            h = _user.GetParent(self.win.winfo_id())
-            # layered, out of the taskbar, and it never takes the keyboard from what you are doing
-            _user.SetWindowLongW(h, -20, _user.GetWindowLongW(h, -20) | 0x80000 | 0x80 | 0x08000000)
+            capa(self.win)
 
     def frame(self, key: tuple | None, lado: str, visible: bool, state: str, nivel: float | None, color: str) -> None:
         """One tick. key = (picture, mouth, size), or None when the character isn't used;
@@ -182,4 +188,4 @@ class Personaje:
                 d.ellipse((cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1), fill=(0, 0, 0, int(150 * self.pensando)))
                 d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=rgb + (int(255 * self.pensando),))
         x0, _y0, x1, y1 = _zona()
-        _pintar(_user.GetParent(self.win.winfo_id()), fr, x1 - w if lado == "derecha" else x0, y1 - fr.height)
+        pintar(_user.GetParent(self.win.winfo_id()), fr, x1 - w if lado == "derecha" else x0, y1 - fr.height)

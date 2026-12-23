@@ -269,8 +269,5 @@ def frames(state: str, size: int, color: str, accent: str, boca: list[float]) ->
         elif state == "error":
             d.ellipse(box, outline=(190, 60, 220, 255), width=w)
         fr.alpha_composite(img, ((S - img.width) // 2, (S - img.height) // 2))
-        fr = fr.resize((size, size), Image.LANCZOS)
-        # the ball's window has no half-transparent pixels: a hard edge avoids a dark fringe
-        fr.putalpha(fr.getchannel("A").point(lambda a: 255 if a > 120 else 0))
-        out.append(fr)
+        out.append(fr.resize((size, size), Image.LANCZOS))
     return out

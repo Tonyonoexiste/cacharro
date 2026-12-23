@@ -1058,13 +1058,13 @@ def orb_frames(state: str, size: int, color: str | None = None):
     pal = paleta(color) or ("#ff2a1f", "#ff9a1e")
     from ultron import cacharro_sphere
 
-    return cacharro_sphere.frames(state, size, *pal)
+    return cacharro_sphere.frames(state, size, *pal, bola=True)
 
 
 class Widget:
     """Small always-on-top orb: dim when idle, bright while you talk to Ultron. Click = open Ultron, drag = move."""
 
-    KEY = "#010203"  # this colour is see-through on Windows
+    KEY = "#010203"  # this colour is see-through on Windows (pilot mode's pill)
     ALPHA = {
         "idle": 0.9,
         "follow": 1.0,
@@ -1089,30 +1089,11 @@ class Widget:
         self.root.withdraw()
         self.win = tk.Toplevel(self.root)
         self.win.overrideredirect(True)
-        self.win.attributes(
-            "-topmost", True, "-transparentcolor", self.KEY, "-alpha", 0.4
-        )
-        self.win.configure(bg=self.KEY)
+        # Cacharro: painted with real transparency (cacharro_personaje.pintar), so edges are smooth
+        self.win.attributes("-topmost", True)
+        self.win.withdraw()
         self.LABEL_H = round(self.SIZE * 0.3)
-        self.canvas = tk.Canvas(
-            self.win,
-            width=self.SIZE,
-            height=self.SIZE + self.LABEL_H,
-            bg=self.KEY,
-            highlightthickness=0,
-            bd=0,
-        )
-        self.canvas.pack()
-        self.img = self.canvas.create_image(0, 0, anchor="nw")
-        # "CACHARRO" under the orb — shadow first for legibility on any wallpaper.
-        font = ("Segoe UI", max(9, round(self.SIZE * 0.13)), "bold")
-        ty = self.SIZE + self.LABEL_H // 2
-        self.shadow = self.canvas.create_text(
-            self.SIZE // 2 + 1, ty + 1, text="CACHARRO", fill="#020a0c", font=font
-        )
-        self.label = self.canvas.create_text(
-            self.SIZE // 2, ty, text="CACHARRO", fill="#00e5ff", font=font
-        )
+        self.op = 0.0  # how visible it is now: it fades in and out
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         x, y = app.s.get("widget_pos") or (sw - self.SIZE - 24, sh - self.SIZE - 90)
         # keep it on screen, counting every monitor (the virtual desktop)
@@ -1122,9 +1103,10 @@ class Widget:
             min(max(vx, x), vx + vw - self.SIZE),
             min(max(vy, y), vy + vh - self.SIZE),
         )
+        self.pos = [int(x), int(y)]
         self.win.geometry(f"{self.SIZE}x{self.SIZE + self.LABEL_H}+{x}+{y}")
-        self.frames: dict[str, list] = {}
-        self.tick, self.press, self.shown = 0, None, None
+        self.win.update_idletasks()
+        self.tick, self.press, self.shown = 0, None, False
         # Rendering all looks takes a few seconds, so do it off the UI thread.
         self.pil: dict[str, list] = {}
         self.color = None
@@ -1141,7 +1123,7 @@ class Widget:
             ("<ButtonRelease-1>", self._up),
             ("<Button-3>", lambda e: self.menu.tk_popup(e.x_root, e.y_root)),
         ):
-            self.canvas.bind(ev, fn)
+            self.win.bind(ev, fn)
         from ultron.cacharro_personaje import Personaje
 
         self.personaje = Personaje(self.root, lambda: self.app.click(), self.menu)
@@ -1157,9 +1139,9 @@ class Widget:
         key = self.color = self._look_key()
         imagen, boca = self.app.s.get("imagen"), self.app.s.get("boca") or []
         pal = paleta(color)
-        self.canvas.itemconfigure(self.label, fill=pal[0] if pal else "#ff2a1f")
+        self.rotulo = self._rotulo(pal[0] if pal else "#ff2a1f")
         pil: dict[str, list] = {}
-        self.pil, self.frames = pil, {}
+        self.pil = pil
 
         def render():
             try:
@@ -1190,6 +1172,22 @@ class Widget:
                 log.exception("Orb rendering failed")
 
         threading.Thread(target=render, daemon=True, name="ultron-orb").start()
+
+    def _rotulo(self, color: str):
+        """"CACHARRO" for under the ball, with a soft shadow so it reads on any wallpaper."""
+        from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+        w, h = self.SIZE, self.LABEL_H
+        try:
+            font = ImageFont.truetype("segoeuib.ttf", max(12, round(w * 0.145)))
+        except OSError:
+            font = ImageFont.load_default()
+        sombra = Image.new("RGBA", (w, h), (2, 8, 14, 0))
+        ImageDraw.Draw(sombra).text((w / 2, h / 2), "CACHARRO", font=font, anchor="mm", fill=(2, 8, 14, 255), stroke_width=1)
+        sombra = sombra.filter(ImageFilter.GaussianBlur(w / 64))
+        out = Image.alpha_composite(sombra, sombra)
+        ImageDraw.Draw(out).text((w / 2, h / 2), "CACHARRO", font=font, anchor="mm", fill=color)
+        return out
 
     def _pill_init(self, tk, sw: int) -> None:  # noqa: ANN001
         """Pilot mode's pill (drawn by pilot_pill): top centre, see-through to clicks."""
@@ -1238,22 +1236,40 @@ class Widget:
         self.pill_label.configure(image=self.pill_img)
 
     def _down(self, e):
-        self.press = [e.x_root, e.y_root, self.win.winfo_x(), self.win.winfo_y(), False]
+        self.press = [e.x_root, e.y_root, *self.pos, False]
 
     def _drag(self, e):
+        if not self.press:
+            return
         x0, y0, wx, wy, moved = self.press
         dx, dy = e.x_root - x0, e.y_root - y0
         if moved or abs(dx) + abs(dy) > 4:
             self.press[4] = True
-            self.win.geometry(f"+{wx + dx}+{wy + dy}")
+            self.pos = [wx + dx, wy + dy]
+            self._pintar()
 
     def _up(self, _e):
         if self.press and self.press[4]:
-            self.app.s["widget_pos"] = [self.win.winfo_x(), self.win.winfo_y()]
+            self.app.s["widget_pos"] = list(self.pos)
             save_settings(self.app.s)
         else:
             self.app.click()
         self.press = None
+
+    def _pintar(self) -> None:
+        from PIL import Image
+
+        from ultron import cacharro_personaje
+
+        img = getattr(self, "ahora", None)
+        if img is None or not self.shown:
+            return
+        if self.app.s.get("widget_name", True):  # Cacharro: just the sphere, or with its name
+            con = Image.new("RGBA", (self.SIZE, self.SIZE + self.LABEL_H), (0, 0, 0, 0))
+            con.paste(img, (0, 0))
+            con.paste(self.rotulo, (0, self.SIZE))
+            img = con
+        cacharro_personaje.pintar(self.hwnd, img, *self.pos, self.op)
 
     def _frame(self):
         if self.app.done:
@@ -1263,14 +1279,6 @@ class Widget:
         if self._look_key() != self.color:
             self._recolor()
         state = self.app.state or "starting"
-        named = self.app.s.get("widget_name", True)
-        if named != getattr(self, "_named", True):  # Cacharro: just the sphere, or with its name
-            self._named = named
-            for item in (self.label, self.shadow):
-                self.canvas.itemconfigure(item, state="normal" if named else "hidden")
-            h = self.SIZE + (self.LABEL_H if named else 0)
-            self.canvas.configure(height=h)
-            self.win.geometry(f"{self.SIZE}x{h}+{self.win.winfo_x()}+{self.win.winfo_y()}")
         visible = self.app.s.get("widget", True)
         if visible and self.app.s.get("widget_auto"):
             # Cacharro: "solo al hablar": shown from "Cacharro" until the order is done,
@@ -1300,33 +1308,31 @@ class Widget:
             log.exception("The character failed; back to the ball")
             s["personaje"] = lado = ""
         visible = visible and not lado
-        if visible != self.shown:
-            (self.win.deiconify if visible else self.win.withdraw)()
-            self.shown = visible
-        if visible:
-            if state != getattr(self, "_shown_state", None):  # window attributes only on a change
-                self.win.attributes("-topmost", True, "-alpha", self.ALPHA[state])
-                self._shown_state = state
-            from PIL import ImageTk
+        # the idle look stands in until this state's frames are drawn
+        frames = self.pil.get(state) or self.pil.get("idle")
+        quiere = self.ALPHA[state] if visible and frames else 0.0
+        self.op += max(-0.16, min(0.16, quiere - self.op))  # fades in and out in about 0.25 s
+        if (self.op > 0) != self.shown:
+            self.shown = self.op > 0
+            (self.win.deiconify if self.shown else self.win.withdraw)()
+            if self.shown:
+                from ultron import cacharro_personaje
 
-            for st in (
-                state,
-                "idle",
-            ):  # the idle look stands in until this state's frames are drawn
-                if st not in self.frames and st in self.pil:
-                    self.frames[st] = [ImageTk.PhotoImage(f) for f in self.pil.pop(st)]
-            frames = self.frames.get(state) or self.frames.get("idle")
+                self.hwnd = cacharro_personaje.capa(self.win)
+        if self.shown:
+            if state != getattr(self, "_shown_state", None):
+                self.win.attributes("-topmost", True)
+                self._shown_state = state
             if frames:
                 self.tick += 1  # Cacharro: 25 fps, every frame (the loops are long enough to be calm)
                 i = self.tick % len(frames)
-                if state == "speaking" and self.app.s.get("imagen") and state in self.frames:
+                if state == "speaking" and self.app.s.get("imagen") and state in self.pil:
                     lv = self.app.mouth.level  # the mouth follows the voice (closed between sentences)
                     if lv is None:
                         lv = abs(math.sin(self.tick * 0.45)) if self.app.mouth.busy else 0.0
                     i = min(len(frames) - 1, round(lv * (len(frames) - 1)))
-                self.canvas.itemconfigure(self.img, image=frames[i])
-            elif self.tick % 50 == 0:
-                self.win.attributes("-topmost", True)
+                self.ahora = frames[i]
+            self._pintar()
         self.root.after(40, self._frame)
 
     def run(self):

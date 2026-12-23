@@ -78,7 +78,15 @@ def _radial(size: int, cx: float, cy: float, r: float, stops: list[tuple[float, 
     return Image.fromarray(out.astype(np.uint8), "RGBA")
 
 
-def render(p: float, look: str, size: int, color: str, accent: str) -> Image.Image:
+@lru_cache(maxsize=2)
+def _disco(S: int) -> Image.Image:
+    """Dark glass behind the floating ball, with a soft edge: clean over any wallpaper."""
+    n = (5, 9, 17)
+    return _radial(S, S / 2, S / 2, S / 2, [(0, (12, 20, 36), 0.95), (0.94, n, 0.95), (0.965, n, 0.3), (1, n, 0)])
+
+
+def render(p: float, look: str, size: int, color: str, accent: str, bola: bool = False) -> Image.Image:
+    """bola = the small floating ball: on dark glass and without the finest ticks."""
     energy, turns, pulses = LOOKS.get(look, LOOKS["idle"])
     tau = 2 * math.pi
     if look == "speaking":
@@ -96,8 +104,8 @@ def render(p: float, look: str, size: int, color: str, accent: str) -> Image.Ima
 
     S = size * SS
     cx = cy = S / 2
-    R = S * 0.47
-    img = Image.new("RGBA", (S, S), (0, 0, 0, 0))
+    R = S * (0.45 if bola else 0.47)
+    img = _disco(S).copy() if bola else Image.new("RGBA", (S, S), (0, 0, 0, 0))
     glow = Image.new("RGBA", (S, S), (0, 0, 0, 0))
     d, gd = ImageDraw.Draw(img), ImageDraw.Draw(glow)
     lw = max(1, round(S / 220))
@@ -106,9 +114,9 @@ def render(p: float, look: str, size: int, color: str, accent: str) -> Image.Ima
     gr = R * (0.55 + 0.25 * e)
     img.alpha_composite(_radial(S, cx, cy, gr * 1.3, [(0, C, 0.55 * e + 0.15), (0.5, C, 0.12 * e), (1, C, 0)]))
 
-    # 1. ticks (symmetric every 3 degrees: a loop turns one step)
-    rot = tau / 120 * p
-    for i in range(120):
+    # 1. ticks (symmetric every 3 degrees, 30 with only the big ones: a loop turns one step)
+    rot = tau / (12 if bola else 120) * p
+    for i in range(0, 120, 10 if bola else 1):
         a = rot + i * tau / 120
         big = i % 10 == 0
         l = R * (0.075 if big else 0.035)
@@ -173,8 +181,8 @@ def render(p: float, look: str, size: int, color: str, accent: str) -> Image.Ima
     return img.resize((size, size), Image.LANCZOS)
 
 
-def frames(look: str, size: int, color: str, accent: str) -> list[Image.Image]:
-    return [render(i / FRAMES, look, size, color, accent) for i in range(FRAMES)]
+def frames(look: str, size: int, color: str, accent: str, bola: bool = False) -> list[Image.Image]:
+    return [render(i / FRAMES, look, size, color, accent, bola) for i in range(FRAMES)]
 
 
 if __name__ == "__main__":
