@@ -53,6 +53,7 @@
     background: rgba(6,10,14,.75); color: var(--dim); cursor: pointer; font: inherit; font-size: 15px; }
   #callarbtn:hover, #callarbtn.on { border-color: var(--c); color: var(--text, #fff); }
   #callarbtn.on { box-shadow: 0 0 14px var(--c); }
+  #mivoz .row, #vlista .row { margin-top: 8px; } #probarvoz { margin: 8px 0; }
   #bolabtn i { width: 10px; height: 10px; border-radius: 50%; background: #444; }
   #bolabtn.on { color: var(--c); border-color: var(--c); }
   #bolabtn.on i { background: var(--c); box-shadow: 0 0 8px var(--c); }
@@ -263,6 +264,22 @@
       <label>Efecto robótico: <b id="fxv"></b></label>
       <input type="range" id="fx" min="0" max="1.5" step="0.1">
     </div>
+    <div class="card" id="mivoz">
+      <h2>Voces naturales y tus archivos de voz</h2>
+      <div id="natinst">
+        <div class="hint">Voces que suenan a persona, hechas en este ordenador: gratis y sin límite. También sirven para que hable con la voz de un audio tuyo. Se descargan unos 10 GB y usan la tarjeta gráfica (NVIDIA, 8 GB o más).</div>
+        <div class="row"><button class="btn p" id="natbtn" type="button">Instalar voces naturales</button><span id="natmsg" class="hint" role="status"></span></div>
+      </div>
+      <div id="natok" hidden>
+        <label for="vnom">Nombre de la voz nueva</label>
+        <input type="text" id="vnom" maxlength="30" placeholder="Mi voz" autocomplete="off">
+        <div class="row"><label style="margin:0"><input type="checkbox" id="vperm"> Es mi voz, o tengo permiso de esa persona</label></div>
+        <input type="file" id="vfile" accept="audio/*,video/mp4,.m4a,.opus,.ogg,.mp3,.wav,.flac" hidden>
+        <div class="row"><button class="btn p" id="vbtn" type="button">➕ Añadir archivo de voz</button><span id="vmsg" class="hint" role="status"></span></div>
+        <div class="hint">Un audio de 10 a 20 segundos, con una sola persona hablando claro y sin música. Vale MP3, WAV, M4A, OGG o una nota de voz de WhatsApp. No sale de este ordenador.</div>
+        <div id="vlista"></div>
+      </div>
+    </div>
     <div class="card">
       <h2>Más voces de España (Azure, gratis)</h2>
       <label>Clave de Azure Speech <span id="hint-az"></span></label>
@@ -270,6 +287,12 @@
       <label>Región</label>
       <input type="text" id="azr" placeholder="westeurope">
       <div class="hint">Con una cuenta gratis de Microsoft Azure tienes unas 15 voces más de España (Arnau, Darío, Irene, Triana, Saúl…), con 500.000 caracteres gratis al mes. En portal.azure.com crea un recurso <b>Voz</b> (Speech) con el plan <b>Free F0</b> y copia aquí su <b>Clave 1</b> y su <b>Región</b>. Al guardar, las voces nuevas salen en la lista de arriba.</div>
+    </div>
+    <div class="card">
+      <h2>Palabras censuradas</h2>
+      <label for="censura">No las dirá, no las escribirá, no las pondrá ni valdrán como nombre. Sepáralas con comas.</label>
+      <input type="text" id="censura" autocomplete="off">
+      <div class="hint">Los insultos racistas y homófobos están siempre censurados, aunque no salgan aquí.</div>
     </div>
     <div class="card">
       <h2>Telegram (opcional)</h2>
@@ -587,8 +610,45 @@ $("#callarbtn").onclick = async (e) => {
   try { await api("/api/cacharro/callar", { method: "POST", body: "{}" }); $("#callarbtn").classList.remove("on"); } catch {}
 };
 const muestra = new Audio();
+function pintaVoces() {
+  const n = AJ.natural; $("#natinst").hidden = n.instalado; $("#natok").hidden = !n.instalado;
+  $("#natbtn").disabled = !n.grafica || !!n.paso;
+  $("#natmsg").textContent = n.paso || n.error || (n.grafica ? "" : "Este ordenador no tiene una tarjeta gráfica compatible.");
+  if (n.paso) setTimeout(sigueVoces, 3000);
+  $("#vlista").replaceChildren(...Object.entries(AJ.voces_mias).map(([k, nom]) => {
+    const d = document.createElement("div"), s = document.createElement("span"), b = document.createElement("button");
+    d.className = "row"; s.textContent = "⭐ " + nom; s.style.flex = "1"; b.className = "btn"; b.type = "button"; b.textContent = "Borrar";
+    b.onclick = async () => { if (!confirm(`¿Borrar la voz «${nom}»? No se puede deshacer.`)) return;
+      try { await api("/api/cacharro/voces/borrar", { method: "POST", body: JSON.stringify({ voz: k }) }); await loadAjustes(); } catch (e) { $("#vmsg").textContent = "✗ " + e.message; } };
+    d.append(s, b); return d;
+  }));
+}
+async function sigueVoces() {
+  try { const e = await api("/api/cacharro/voces/instalar");
+    if (e.paso) { $("#natmsg").textContent = e.paso; setTimeout(sigueVoces, 3000); } else await loadAjustes(); } catch { setTimeout(sigueVoces, 5000); }
+}
+$("#natbtn").onclick = async () => {
+  try { await api("/api/cacharro/voces/instalar", { method: "POST", body: "{}" }); $("#natbtn").disabled = true; sigueVoces(); }
+  catch (e) { $("#natmsg").textContent = "✗ " + e.message; }
+};
+$("#vbtn").onclick = () => {
+  const falta = !$("#vnom").value.trim() ? "Escribe antes un nombre." : !$("#vperm").checked ? "Marca antes que es tu voz o que tienes permiso." : "";
+  $("#vmsg").textContent = falta; if (!falta) $("#vfile").click();
+};
+$("#vfile").onchange = async () => {
+  const f = $("#vfile").files[0]; $("#vfile").value = ""; if (!f) return;
+  if (f.size > 50e6) { $("#vmsg").textContent = "✗ Ese archivo es muy grande (máximo 50 MB)."; return; }
+  $("#vmsg").textContent = "Añadiendo…"; $("#vbtn").disabled = true;
+  try {
+    const datos = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(new Error("No puedo leer ese archivo")); r.readAsDataURL(f); });
+    const r = await api("/api/cacharro/voces", { method: "POST", body: JSON.stringify({ nombre: $("#vnom").value, datos }) });
+    await loadAjustes(); $("#voz").value = r.voz; $("#vnom").value = ""; $("#vperm").checked = false;
+    $("#vmsg").textContent = "✓ Añadida. Arriba puedes probarla; si te gusta, pulsa Guardar.";
+  } catch (e) { $("#vmsg").textContent = "✗ " + e.message; }
+  $("#vbtn").disabled = false;
+};
 $("#probarvoz").onclick = async () => {
-  const msg = $("#vozmsg"), b = $("#probarvoz"); muestra.pause(); b.disabled = true; msg.textContent = "Un momento…";
+  const msg = $("#vozmsg"), b = $("#probarvoz"); muestra.pause(); b.disabled = true; msg.textContent = /^(local|mia):/.test($("#voz").value) ? "Un momento… (la primera vez puede tardar un par de minutos)" : "Un momento…";
   try {
     const r = await fetch("/api/cacharro/voz", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ voz: $("#voz").value, texto: "¡Hola! Así sueno yo. Hoy hace sol, y tienes dos correos nuevos. ¿Quieres que te los lea?" }) });
@@ -716,7 +776,7 @@ async function loadAjustes() {
   pintaCals(AJ.calendarios, AJ.google_id);
   pintaIds(AJ.google_id, AJ.outlook_id);
   $("#voz").innerHTML = Object.entries(AJ.voces).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
-  $("#voz").value = AJ.voz; $("#fx").value = AJ.fx; $("#fxv").textContent = Number(AJ.fx).toFixed(1);
+  pintaVoces(); $("#censura").value = AJ.censura; $("#voz").value = AJ.voz; $("#fx").value = AJ.fx; $("#fxv").textContent = Number(AJ.fx).toFixed(1);
   if (AJ.movil) { $("#clave").textContent = AJ.movil.clave;
     $("#dirs").innerHTML = AJ.movil.direcciones.map((d) => `<div><code>${d.dir}</code> <span class="hint">${d.tipo}</span></div>`).join("") || "<span class='hint'>No encuentro la IP de este PC</span>"; }
   else $("#movilcard").innerHTML = "<p class='hint'>La clave del móvil solo se ve desde el propio PC.</p>";
@@ -724,7 +784,7 @@ async function loadAjustes() {
 $("#guardar").onclick = async () => {
   const body = { proveedor: prov, clave_gemini: $("#k-gemini").value, clave_nvidia: $("#k-nvidia").value,
     telegram: $("#tg").value, azure_clave: $("#az").value, azure_region: $("#azr").value,
-    voz: $("#voz").value, fx: Number($("#fx").value) };
+    censura: $("#censura").value, voz: $("#voz").value, fx: Number($("#fx").value) };
   const msg = $("#guardado"); msg.className = "hint"; msg.textContent = "Guardando…";
   try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify(body) });
     ["#k-gemini", "#k-nvidia", "#tg", "#az"].forEach((s) => $(s).value = "");

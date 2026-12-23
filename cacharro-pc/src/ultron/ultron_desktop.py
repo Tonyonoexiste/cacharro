@@ -38,7 +38,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import cacharro_nombre, voice_id
+from ultron import cacharro_censura, cacharro_nombre, cacharro_voz_local, voice_id
 from ultron.core.paths import get_config_dir
 
 # Cacharro: the venv may live outside the code folder (e.g. %USERPROFILE%\.openjarvis\venv,
@@ -399,7 +399,7 @@ class Mouth:
     def say(self, text: str) -> None:
         from ultron.ultron_voice import hablable
 
-        text = hablable(text)  # Cacharro: no emojis or asterisks read aloud
+        text = hablable(cacharro_censura.tapa(text))  # Cacharro: no emojis or asterisks read aloud
         if re.search(r"[a-z0-9]", text, re.I):
             self.q.put((self.gen, text))
 
@@ -442,6 +442,8 @@ class Mouth:
             if gen != self.gen:
                 continue
             audio = None
+            if self._natural(gen, text):
+                continue
             if not self.s["private_voice"]:
                 try:
                     audio = self._edge(text)
@@ -452,7 +454,59 @@ class Mouth:
                     )
             self.ready.put((gen, text, audio))
 
+    def _natural(self, gen: int, text: str) -> bool:
+        """Cacharro: a voice made on this PC: play it while it is still being made."""
+        from ultron import cacharro_voz_local as local
+
+        voz = self.s.get("voice")
+        if not local.es_local(voz) or float(os.environ.get("ULTRON_FX", "0") or 0) > 0:
+            return False
+        llega: queue.Queue = queue.Queue()
+        try:
+            sr, trozos, ventaja = local.trozos(text, voz)
+            llega.put(next(trozos))
+        except Exception as exc:
+            log.info("Natural voice not ready (%s)", exc)
+            return False  # synth() picks a normal one
+        self.ready.put((gen, text, (llega, sr, ventaja)))
+        try:
+            for x in trozos:
+                if gen != self.gen:
+                    break
+                llega.put(x)
+        except Exception as exc:
+            log.warning("Natural voice cut short: %s", type(exc).__name__)
+        finally:
+            trozos.close()
+            llega.put(None)
+        return True
+
+    def _play_llegando(self, llega: queue.Queue, sr: int, ventaja: float, gen: int) -> None:
+        import sounddevice as sd
+
+        previo, n, fin = [], 0, False
+        while n < ventaja * sr and not fin and gen == self.gen:  # a cushion, so it doesn't stutter
+            x = llega.get(timeout=30)
+            fin = x is None
+            if not fin:
+                previo.append(x)
+                n += len(x)
+        block = sr // 25
+        with AUDIO_LOCK, sd.OutputStream(samplerate=sr, channels=1, dtype="float32") as out:
+            while gen == self.gen:
+                x = previo.pop(0) if previo else (None if fin else llega.get(timeout=30))
+                if x is None:
+                    break
+                for i in range(0, len(x), block):
+                    if gen != self.gen:
+                        break
+                    part = x[i : i + block]
+                    self.level = min(1.0, float(np.sqrt(np.mean(part**2))) * 6)
+                    out.write(np.ascontiguousarray(part[:, None]))
+
     def _play(self, audio, gen: int) -> None:
+        if isinstance(audio[0], queue.Queue):
+            return self._play_llegando(*audio, gen)
         import sounddevice as sd
 
         data, sr = audio
@@ -1449,6 +1503,8 @@ class UltronApp:
                         if self.icon is not None:
                             self.icon.icon = self._image(self._rgb_state(self.state or "idle"))
                     self.s["voice"] = c.get("voz") or ""
+                    if cacharro_voz_local.es_local(self.s["voice"]):
+                        cacharro_voz_local.arranca()  # and keeps it awake; it closes by itself if unused
                     self.s["widget_auto"] = bool(c.get("bola_auto"))
                     self.s["widget_name"] = c.get("bola_nombre", True) is not False
                     self.s["boca"], self.s["imagen"] = c.get("boca") or [], c.get("imagen") or 0

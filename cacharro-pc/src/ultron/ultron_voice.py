@@ -212,6 +212,17 @@ def synth(text: str, voice: str | None = None, k: float | None = None) -> tuple[
     import soundfile as sf
 
     text = hablable(text)
+    from ultron import cacharro_voz_local as local
+
+    if local.es_local(voice):
+        try:
+            sr, trozos, _ = local.trozos(text, voice)
+            return fx(_recorta(np.concatenate(list(trozos)), sr), sr, k), sr
+        except Exception as exc:  # still loading, card busy, voice deleted: a normal voice
+            import logging
+
+            logging.getLogger(__name__).warning("Natural voice unavailable (%s)", exc)
+            voice = "es-ES-XimenaNeural" if voice in local.MUJERES else VOICE
     name, _, var = (voice or VOICE).partition("@")
     pitch, rate = VARIANTES.get(var, (PITCH, RATE))
     raw = None

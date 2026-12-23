@@ -55,6 +55,10 @@ def limpiar(n: str) -> str:
         return DEFECTO
     if len(n) > 20 or not re.fullmatch(r"[^\W\d_]{3,}( [^\W\d_]{2,})?", n):
         raise ValueError("Pon un nombre de 3 a 20 letras, de una o dos palabras, sin números ni signos.")
+    from ultron.cacharro_censura import hay
+
+    if hay(n):
+        raise ValueError("Esa palabra está censurada. Elige otro nombre.")
     if n.lower() in _COMUNES:
         raise ValueError(f"«{n}» se dice mucho al hablar y saltaría sin querer. Elige otro.")
     return " ".join(w[0].upper() + w[1:] for w in n.split())

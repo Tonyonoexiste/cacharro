@@ -6,6 +6,9 @@ POST /api/chat {"text"}        {"reply": "..."}
 GET  /api/cacharro/estado      voice state, last exchange and colours (for the sphere)
 POST /api/cacharro/escuchar    ask the PC to listen now (no wake word)
 POST /api/cacharro/callar      stop talking on the PC (GET: when it was last asked)
+POST /api/cacharro/voces {"nombre","datos": base64}  add an audio of the user's as a voice
+POST /api/cacharro/voces/borrar {"voz"}
+POST /api/cacharro/voces/instalar  get the natural voices' engine (GET: how it goes)
 POST /api/cacharro/voz {"texto","voz"?}  MP3 of the chosen voice saying it (phone, "Probar")
 GET  /api/cacharro/ajustes     settings, secrets masked
 PUT  /api/cacharro/ajustes     change settings (AI provider and key, Gmail, colour, voice)
@@ -52,6 +55,8 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
+from ultron import cacharro_censura, cacharro_voz_local
+
 logger = logging.getLogger(__name__)
 router = APIRouter()
 
@@ -69,7 +74,7 @@ _LOG: list[dict[str, Any]] = []
 
 DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True,
             "imagen": 0, "imagen_id": "", "boca": [],
-            "personaje": "derecha", "personaje_tam": 0.4, "nombre": "Cacharro"}
+            "personaje": "derecha", "personaje_tam": 0.4, "nombre": "Cacharro", "censura": None}
 # imagen: changes whenever the picture does (0 = the sphere); imagen_id: which one of the history;
 # boca: [x, y, width], 0..1; personaje: the corner of the desktop the picture leans out of
 # ("derecha", "izquierda" or "" = inside the ball); personaje_tam: its height, part of the screen's
@@ -99,7 +104,7 @@ def voces() -> dict[str, str]:
     from ultron import ultron_voice
 
     az = {k: f"{v} (España, Azure)" for k, v in sorted(ultron_voice.azure_voces().items(), key=lambda x: x[1])}
-    return {**VOCES, **az}
+    return {**cacharro_voz_local.voces(), **VOCES, **az}
 
 
 PROVEEDORES = {"gemini": "GEMINI_API_KEY", "nvidia": "NVIDIA_API_KEY"}
@@ -260,7 +265,9 @@ class _Chat(BaseModel):
 
 def registrar(quien: str, tu: str, cacharro: str) -> None:
     """Remember an exchange (voice, phone or text) for the sphere's subtitles and the chat tab."""
-    tu, cacharro = (tu or "").strip(), (cacharro or "").strip()
+    from ultron.cacharro_censura import tapa
+
+    tu, cacharro = tapa((tu or "").strip()), tapa((cacharro or "").strip())
     if not (tu or cacharro):
         return
     now = time.time()
@@ -355,12 +362,68 @@ def voz(req: _Voz, request: Request) -> Response:
         raise HTTPException(400, "Voz desconocida")
     if not re.search(r"\w", ultron_voice.hablable(req.texto)):
         raise HTTPException(400, "No hay nada que decir")
+    if req.voz and cacharro_voz_local.es_local(req.voz):  # "Probar": wait for the engine
+        if not cacharro_voz_local.espera(240):
+            raise HTTPException(503, "La voz natural no ha podido arrancar. ¿Hay un juego usando la tarjeta gráfica?")
     try:
         audio, sr = ultron_voice.synth(req.texto, req.voz or lk["voz"], float(lk["fx"]))
         return Response(ultron_voice.wav_bytes(audio, sr, "MP3"), media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
     except Exception as exc:
         logger.warning("Voice for the phone failed: %s", exc)
         raise HTTPException(503, "La voz no está disponible ahora mismo") from exc
+
+
+class _VozNueva(BaseModel):
+    nombre: str = Field(min_length=1, max_length=60)
+    datos: str = Field(min_length=100, max_length=70_000_000)  # base64, ~50 MB
+
+
+class _VozId(BaseModel):
+    voz: str = Field(max_length=40)
+
+
+@router.post("/api/cacharro/voces")
+def voz_nueva(req: _VozNueva, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    if not cacharro_voz_local.instalado():
+        raise HTTPException(400, "Primero instala las voces naturales.")
+    try:
+        return {"voz": cacharro_voz_local.anadir(req.nombre, base64.b64decode(req.datos.partition(",")[2] or req.datos))}
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
+@router.post("/api/cacharro/voces/borrar")
+def voz_borrar(req: _VozId, request: Request) -> dict[str, bool]:
+    _guard(request, json_body=True)
+    try:
+        cacharro_voz_local.borrar(req.voz)
+    except KeyError as exc:
+        raise HTTPException(404, "Esa voz ya no está") from exc
+    with _LOOK_LOCK:
+        lk = look()
+        if lk["voz"] == req.voz:
+            lk["voz"] = DEFAULTS["voz"]
+            _save_look(lk)
+    return {"ok": True}
+
+
+@router.post("/api/cacharro/voces/instalar")
+def voz_instalar(request: Request) -> dict[str, str]:
+    _guard(request, json_body=True)
+    if not _is_local(request):
+        raise HTTPException(403, "Solo se puede instalar desde el propio ordenador.")
+    try:
+        cacharro_voz_local.instalar()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return cacharro_voz_local.ESTADO
+
+
+@router.get("/api/cacharro/voces/instalar")
+def voz_instalando(request: Request) -> dict[str, str]:
+    _guard(request)
+    return cacharro_voz_local.ESTADO
 
 
 @router.post("/api/cacharro/apagar")
@@ -556,6 +619,10 @@ def ajustes(request: Request) -> dict[str, Any]:
     out: dict[str, Any] = {
         **look(),
         "voces": voces(),
+        "natural": {"instalado": cacharro_voz_local.instalado(), "grafica": cacharro_voz_local.grafica() >= 7500,
+                    **cacharro_voz_local.ESTADO},
+        "voces_mias": cacharro_voz_local.mias(),
+        "censura": ", ".join(cacharro_censura.DEFECTO if look().get("censura") is None else look()["censura"]),
         "azure": _hint(_value("AZURE_SPEECH_KEY")),
         "azure_region": _value("AZURE_SPEECH_REGION") or "westeurope",
         "proveedor": prov if prov in PROVEEDORES else "gemini",
@@ -596,6 +663,7 @@ class _Ajustes(BaseModel):
     boca: list[float] | None = Field(None, max_length=3)  # the picture's mouth; [] = none
     personaje: str | None = Field(None, pattern="^(derecha|izquierda|)$")
     personaje_tam: float | None = Field(None, ge=0.15, le=0.8)
+    censura: str | None = Field(None, max_length=5000)  # words it never says, with commas
     nombre: str | None = Field(None, max_length=60)  # what you call it; "" = Cacharro again
 
 
@@ -659,6 +727,8 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
             if req.voz not in voces():
                 raise HTTPException(400, "Voz desconocida")
             lk["voz"] = req.voz
+        if req.censura is not None:
+            lk["censura"] = cacharro_censura.lista(req.censura)
         if req.fx is not None:
             lk["fx"] = round(req.fx, 2)
         if req.bola is not None:

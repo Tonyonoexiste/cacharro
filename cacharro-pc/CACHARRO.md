@@ -35,6 +35,10 @@ El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia
 
 **Voz:** en **Ajustes › Voz**, **▶ Probar esta voz** deja oír cada una antes de guardarla. No lee emojis, asteriscos ni enlaces. El móvil habla con la misma voz que el PC (o con la suya si no llega).
 
+**Voces naturales y archivos de voz:** en **Ajustes › Voces naturales**. Se hacen en el propio PC con VoxCPM2 (tarjeta NVIDIA de 8 GB o más, unos 10 GB de descarga). **➕ Añadir archivo de voz** hace que hable con la voz de un audio de 10 a 20 segundos; se guarda en `%USERPROFILE%\.openjarvis\voces` y no sale del ordenador. Úsalo con tu voz o con permiso. Si el motor aún está cargando o la tarjeta no puede, habla con una voz normal.
+
+**Palabras censuradas:** en **Ajustes**. No las dice, no las escribe, no obedece órdenes que las lleven y no valen como nombre. Los insultos racistas y homófobos lo están siempre.
+
 **Cambiarle el nombre:** en **Personalización › Nombre** (en el PC o en el móvil), o diciéndole «a partir de ahora te llamas Albert». Vale para los dos y deja de responder a «Cacharro»; déjalo vacío para volver. Van mejor los nombres de dos o más sílabas que no se digan al hablar.
 
 **Ver tu pantalla:** di «Cacharro, mira mi pantalla y dime qué error sale», «léeme lo que pone en la pantalla» o «tradúceme lo que hay en la pantalla». Hace una captura del monitor en el que estás (o «la otra pantalla», «mis dos pantallas»), la manda a Gemini (Google) y te contesta. Solo mira cuando se lo pides y no guarda la captura. Necesita la clave de Gemini.

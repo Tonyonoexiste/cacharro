@@ -1583,6 +1583,17 @@ def reply_stream(conv: str, messages: list[dict[str, Any]]):
 
 
 def reply_events(conv: str, messages: list[dict[str, Any]]):
+    """_reply_events without the blocked words: an order with one is refused, an answer masked."""
+    from ultron import cacharro_censura
+
+    last = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
+    if isinstance(last, str) and cacharro_censura.hay(last):
+        yield cacharro_censura.NO
+        return
+    yield from cacharro_censura.filtra(_reply_events(conv, messages))
+
+
+def _reply_events(conv: str, messages: list[dict[str, Any]]):
     """Like reply_stream, but also yields small status dicts for the HUD orb.
 
     Text comes as str. Status comes as dicts:
