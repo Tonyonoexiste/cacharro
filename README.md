@@ -2,6 +2,8 @@
 
 Asistente personal por voz al estilo Jarvis: di **"oye cacharro, ¿tengo correos nuevos?"** y te contesta en voz alta.
 
+## 👉 [Cómo instalarlo, paso a paso](INSTALAR.md)
+
 Hay dos versiones del servidor para el PC. Las dos funcionan con la misma **app Android**.
 
 | | [`cacharro-pc/`](cacharro-pc) **(recomendada)** | [`cacharro-ligero/`](cacharro-ligero) |
@@ -21,11 +23,9 @@ En [`descargas/`](descargas):
 - **`Cacharro-instalacion.zip`**: las dos versiones del servidor, la app `Cacharro.apk` y las instrucciones.
 - **`Cacharro.apk`**: la app Android suelta. Escucha "oye cacharro" con la pantalla apagada y le manda la orden al PC.
 
-## Instalación rápida (versión completa)
+## Instalación
 
-1. Descomprime el ZIP en el PC o portátil que estará siempre encendido (Windows 10/11, Python 3.13).
-2. Doble clic en `cacharro-pc/instalar_cacharro.bat` y pega tu clave de Gemini.
-3. Instala `Cacharro.apk` en el móvil. Pon la dirección y la clave que salen en el icono de la bandeja → **Conectar el móvil**.
+Sigue la guía fácil: **[INSTALAR.md](INSTALAR.md)**.
 
 Guía completa: [cacharro-pc/CACHARRO.md](cacharro-pc/CACHARRO.md). Versión ligera: [cacharro-ligero/README.md](cacharro-ligero/README.md).
 
