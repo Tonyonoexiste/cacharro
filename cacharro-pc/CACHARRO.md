@@ -35,7 +35,7 @@ El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia
 - Si la boca no queda bien, haz clic donde esté, o pulsa **«Buscar la boca con Gemini»**, que va mejor con dibujos y animales. Solo ese botón envía la imagen a Google; lo demás se hace en este PC.
 - Con **«Quitar el fondo»** puedes volver a ponerle su fondo.
 - **En el escritorio, el personaje sale de una esquina** al decir «Cacharro», contesta desde ahí y se esconde al acabar (con «Solo al hablar»; si no, se queda asomado). Elige la esquina y el tamaño, o déjalo dentro de la bola. Si apagas la bola flotante, tampoco sale.
-- **Historial:** todas las imágenes quedan debajo del cuadro de pegar; pulsa una para usarla o ✕ para borrarla. Están en `%USERPROFILE%\.openjarvis\cacharro-imagenes`.
+- **Historial:** está arriba, en «Historial de imágenes»; pulsa una para usarla o ✕ para borrarla. Están en `%USERPROFILE%\.openjarvis\cacharro-imagenes`.
 - En el escritorio la boca sigue el volumen real de la voz; en la ventana y en el móvil el movimiento es simulado.
 
 ## Cuentas: correo y calendario (Google y Microsoft)

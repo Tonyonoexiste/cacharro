@@ -295,6 +295,7 @@ def estado(request: Request) -> dict[str, Any]:
         "acento": lk["acento"],
         "imagen": lk["imagen"],
         "boca": lk["boca"],
+        "version": int((APP_DIR / "index.html").stat().st_mtime),  # the open window reloads when it changes
     }
 
 

@@ -178,29 +178,13 @@
                     android:layout_width="match_parent"
                     android:layout_height="220dp" />
 
-                <TextView style="@style/Section" android:text="Color" />
-
-                <GridLayout
-                    android:id="@+id/swatches"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:columnCount="3" />
-
-                <TextView
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="12dp"
-                    android:text="Cambia a la vez el móvil, la esfera del PC y la bola flotante."
-                    android:textColor="@color/dim"
-                    android:textSize="13sp" />
-
                 <LinearLayout style="@style/Card" android:layout_marginTop="16dp">
                     <TextView style="@style/Section" android:text="Tu personaje" />
                     <Button android:id="@+id/imgElegir" style="@style/Btn" android:layout_width="match_parent" android:text="Elegir una imagen" />
                     <TextView style="@style/Label" android:text="Pon tu imagen en lugar de la esfera. El PC le quita el fondo y busca la boca." />
                     <TextView android:id="@+id/imgMsg" style="@style/Label" />
                     <LinearLayout android:id="@+id/histBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
-                        <TextView style="@style/Label" android:text="Historial de tus imágenes: toca una para usarla" />
+                        <TextView style="@style/Label" android:text="Historial de imágenes: toca una para ponerla otra vez" />
                         <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content">
                             <LinearLayout android:id="@+id/histList" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" />
                         </HorizontalScrollView>
@@ -218,6 +202,22 @@
                         <Button android:id="@+id/imgQuitar" style="@style/Btn" android:layout_width="match_parent" android:text="Volver a la esfera" />
                     </LinearLayout>
                 </LinearLayout>
+
+                <TextView style="@style/Section" android:text="Color" />
+
+                <GridLayout
+                    android:id="@+id/swatches"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:columnCount="3" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="12dp"
+                    android:text="Cambia a la vez el móvil, la esfera del PC y la bola flotante."
+                    android:textColor="@color/dim"
+                    android:textSize="13sp" />
             </LinearLayout>
         </ScrollView>
 
