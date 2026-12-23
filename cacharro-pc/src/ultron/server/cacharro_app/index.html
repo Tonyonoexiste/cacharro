@@ -12,13 +12,13 @@
   button, input, select { font: inherit; color: inherit; }
 
   /* ---- pestañas a la izquierda (se esconden para dejar solo la esfera) ---- */
-  #rail { position: fixed; inset: 0 auto 0 0; width: 76px; z-index: 5; display: flex; flex-direction: column;
+  #rail { position: fixed; inset: 0 auto 0 0; width: 96px; z-index: 5; display: flex; flex-direction: column;
     align-items: center; gap: 6px; padding: 14px 0; background: linear-gradient(90deg, #070c10ee, #070c1000);
-    transform: translateX(-80px); transition: transform .25s ease; }
+    transform: translateX(-100px); transition: transform .25s ease; }
   body.rail #rail, body:not(.tab-esfera) #rail { transform: none; background: var(--panel); border-right: 1px solid var(--line); }
   #rail .logo { width: 34px; height: 34px; margin-bottom: 12px; border-radius: 50%;
     background: radial-gradient(circle, #fff 0 12%, var(--c) 35%, transparent 70%); box-shadow: 0 0 14px var(--c); }
-  #rail button { width: 62px; padding: 8px 0 6px; border: 0; border-radius: 12px; background: none; cursor: pointer;
+  #rail button { width: 88px; padding: 8px 0 6px; border: 0; border-radius: 12px; background: none; cursor: pointer;
     color: var(--dim); font-size: 11px; display: flex; flex-direction: column; align-items: center; gap: 3px; }
   #rail button span { font-size: 21px; line-height: 1; filter: grayscale(.4); }
   #rail button:hover { background: #ffffff0d; color: var(--text); }
@@ -29,7 +29,7 @@
   body.rail #menu, body:not(.tab-esfera) #menu { display: none; }
 
   main { position: absolute; inset: 0; }
-  body:not(.tab-esfera) main { left: 76px; }
+  body:not(.tab-esfera) main { left: 96px; }
   .tab { position: absolute; inset: 0; display: none; }
   .tab.on { display: block; }
 
@@ -122,7 +122,7 @@
   <div class="logo"></div>
   <button data-tab="esfera" class="on"><span>◉</span>Esfera</button>
   <button data-tab="chat"><span>💬</span>Chat</button>
-  <button data-tab="color"><span>🎨</span>Color</button>
+  <button data-tab="color"><span>🎨</span>Personalización</button>
   <button data-tab="ajustes"><span>⚙️</span>Ajustes</button>
   <button data-tab="movil"><span>📱</span>Móvil</button>
 </nav>
@@ -148,32 +148,23 @@
   </div></section>
 
   <section class="tab" id="t-color"><div class="page">
-    <h1>Color de Cacharro</h1>
+    <h1>Personalización</h1>
     <div class="card"><canvas id="mini"></canvas>
-      <h2>Elige un color</h2>
+      <h2>Color</h2>
       <div class="sw" id="swatches"></div>
       <label>O uno a tu gusto</label>
       <div class="row"><input type="color" id="cpick"> <span class="hint">color principal</span>
         <input type="color" id="apick"> <span class="hint">color al pensar</span></div>
       <p class="hint">Cambia a la vez la esfera, la bola flotante del escritorio y la app del móvil.</p>
-      <label style="display:flex;gap:10px;align-items:center;margin-top:14px;cursor:pointer">
-        <input type="checkbox" id="bola" style="width:auto"> Mostrar la bola flotante en el escritorio</label>
-      <label style="display:flex;gap:10px;align-items:center;margin-top:10px;cursor:pointer">
-        <input type="checkbox" id="bolanombre" style="width:auto"> Poner «CACHARRO» debajo de la bola (si no, solo la esfera)</label>
-      <p class="hint">También desde el icono de Cacharro junto al reloj.</p>
     </div>
     <div class="card" id="imgcard">
-      <h2>Tu imagen en lugar de la esfera</h2>
+      <h2>Tu personaje</h2>
+      <p class="hint">Pon tu propia imagen en lugar de la esfera.</p>
       <div id="suelta" tabindex="0" role="button">Pega aquí una imagen con <b>Ctrl + V</b>, arrástrala o haz clic para elegirla<br><span class="hint">PNG, JPG o WebP. Le quito el fondo y busco la boca yo solo.</span></div>
       <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
       <p class="hint" id="imgmsg" role="status"></p>
       <div id="histbox" hidden><label>Historial de tus imágenes: pulsa una para usarla o ✕ para borrarla</label><div id="hist"></div></div>
       <div id="bocabox" hidden>
-        <label style="margin-top:16px">En el escritorio, tu personaje…</label>
-        <div class="seg" id="esq"><button data-e="izquierda">Sale por la izquierda</button><button data-e="derecha">Sale por la derecha</button><button data-e="">Va dentro de la bola</button></div>
-        <div id="ptambox"><label for="ptam">Tamaño del personaje</label>
-          <input type="range" id="ptam" min="0.15" max="0.8" step="0.05"></div>
-        <p class="hint">Con «Solo al hablar» puesto, sale cuando dices «Cacharro» y se esconde al acabar. Si no, se queda asomado.</p>
         <label id="fondol" style="display:flex;gap:10px;align-items:center;margin-top:16px;cursor:pointer">
           <input type="checkbox" id="fondo" style="width:auto"> Quitar el fondo de la imagen</label>
         <p style="margin-top:12px">Si la boca no está bien puesta, <b>haz clic donde esté</b>.</p>
@@ -186,6 +177,22 @@
           <button class="btn" id="imgno">Volver a la esfera</button></div>
         <p class="hint">Gemini va mejor con dibujos y animales. Al pulsarlo, esa imagen se envía a Google.</p>
       </div>
+    </div>
+    <div class="card">
+      <h2>En el escritorio</h2>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:10px;cursor:pointer">
+        <input type="checkbox" id="bola" style="width:auto"> Mostrar la bola flotante o tu personaje</label>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:10px;cursor:pointer">
+        <input type="checkbox" id="bolaauto" style="width:auto"> Solo al hablar: sale al decir «Cacharro» y se va al acabar</label>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:10px;cursor:pointer">
+        <input type="checkbox" id="bolanombre" style="width:auto"> Poner «CACHARRO» debajo de la bola</label>
+      <div id="persbox" hidden>
+        <label style="margin-top:16px">Tu personaje…</label>
+        <div class="seg" id="esq"><button data-e="izquierda">Sale por la izquierda</button><button data-e="derecha">Sale por la derecha</button><button data-e="">Va dentro de la bola</button></div>
+        <div id="ptambox"><label for="ptam">Tamaño del personaje</label>
+          <input type="range" id="ptam" min="0.15" max="0.8" step="0.05"></div>
+      </div>
+      <p class="hint">La bola también se enciende y se apaga desde el icono de Cacharro junto al reloj.</p>
     </div>
   </div></section>
 
@@ -474,7 +481,7 @@ $("#menu").onclick = () => document.body.classList.add("rail");
 let hideT; document.addEventListener("mousemove", (e) => {
   if (!document.body.classList.contains("tab-esfera")) return;
   if (e.clientX < 60) document.body.classList.add("rail");
-  clearTimeout(hideT); hideT = setTimeout(() => { if (e.clientX > 90) document.body.classList.remove("rail"); }, 2500);
+  clearTimeout(hideT); hideT = setTimeout(() => { if (e.clientX > 110) document.body.classList.remove("rail"); }, 2500);
 });
 
 // la esfera: estado y subtítulos
@@ -546,23 +553,23 @@ $("#apagarbtn").onclick = async (e) => {
   } catch { alert("No se pudo apagar desde aquí. Solo se puede apagar desde el propio ordenador."); }
 };
 function pintaAuto(on) {
-  $("#autobtn").classList.toggle("on", on);
+  $("#autobtn").classList.toggle("on", on); $("#bolaauto").checked = on;
   $("#autobtn span").textContent = on ? "Solo al hablar: sí" : "Solo al hablar: no";
 }
-$("#autobtn").onclick = async (e) => {
-  e.stopPropagation();
-  const on = !$("#autobtn").classList.contains("on");
+$("#bolaauto").onchange = () => ponAuto($("#bolaauto").checked);
+$("#autobtn").onclick = (e) => { e.stopPropagation(); ponAuto(!$("#autobtn").classList.contains("on")); };
+async function ponAuto(on) {
   pintaAuto(on);
   if (on && !$("#bola").checked) pintaBola(true);  // "solo al hablar" needs the ball on
   try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify(on ? { bola_auto: true, bola: true } : { bola_auto: false }) }); }
   catch { pintaAuto(!on); }
-};
+}
 api("/api/cacharro/desktop").then((d) => pintaAuto(!!d.bola_auto)).catch(() => {});
 $("#bolabtn").onclick = (e) => { e.stopPropagation(); ponBola(!$("#bola").checked); };
 api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
 // tu imagen: pegar, arrastrar o elegir; luego marcar la boca
 function pintaBoca() {
-  const el = IMG.el; $("#bocabox").hidden = !el; if (!el) return;
+  const el = IMG.el; $("#bocabox").hidden = $("#persbox").hidden = !el; if (!el) return;
   const c = $("#bocac"), k = Math.min(1, 380 / Math.max(el.naturalWidth, el.naturalHeight));
   c.width = Math.round(el.naturalWidth * k); c.height = Math.round(el.naturalHeight * k);
   const g = c.getContext("2d"); g.drawImage(el, 0, 0, c.width, c.height);

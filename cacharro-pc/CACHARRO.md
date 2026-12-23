@@ -24,14 +24,14 @@ Sigue teniendo todo lo de OpenUltron: reconoce solo **tu voz** (di "aprende mi v
 
 **En el PC**, al arrancar se abre la ventana de Cacharro con solo la esfera: anillo de marcas, arcos que giran, una esfera de alambre en 3D y un núcleo que late. Late cuando habla, se acelera y cambia al color de acento cuando piensa, y debajo salen lo que has dicho y lo que contesta.
 - Clic en la esfera: te escucha sin decir «oye cacharro».
-- Lleva el ratón al borde izquierdo (o pulsa ☰) para ver las pestañas: **Esfera, Chat** (escribirle), **Color, Ajustes** (Gemini o NVIDIA y sus claves, correos, voz, Telegram) y **Móvil** (dirección y clave para la app).
+- Lleva el ratón al borde izquierdo (o pulsa ☰) para ver las pestañas: **Esfera, Chat** (escribirle), **Personalización** (color, tu personaje y lo que sale en el escritorio), **Ajustes** (Gemini o NVIDIA y sus claves, correos, voz, Telegram) y **Móvil** (dirección y clave para la app).
 - Además hay una bola flotante pequeña con la misma esfera, siempre encima de las ventanas (se oculta con clic derecho).
 
-**En el móvil**, la app abre directamente en la esfera (tócala para hablar) y arriba tiene las pestañas **Esfera, Chat, Color y Ajustes**. Desde Ajustes puedes cambiar la IA, las claves, los correos y la voz del PC.
+**En el móvil**, la app abre directamente en la esfera (tócala para hablar) y arriba tiene las pestañas **Esfera, Chat, Personalización y Ajustes**. Desde Ajustes puedes cambiar la IA, las claves, los correos y la voz del PC.
 
 El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia en todos.
 
-**Tu imagen en lugar de la esfera:** en la pestaña **Color**, pega una imagen con Ctrl + V (o arrástrala, o elígela). Cacharro le quita el fondo, la guarda en PNG y busca la boca; al hablar, la abre y la cierra. Sale en la ventana del PC, en la bola flotante y en el móvil (desde el móvil también se puede elegir).
+**Tu imagen en lugar de la esfera:** en la pestaña **Personalización**, pega una imagen con Ctrl + V (o arrástrala, o elígela). Cacharro le quita el fondo, la guarda en PNG y busca la boca; al hablar, la abre y la cierra. Sale en la ventana del PC, en la bola flotante y en el móvil (desde el móvil también se puede elegir).
 - Si la boca no queda bien, haz clic donde esté, o pulsa **«Buscar la boca con Gemini»**, que va mejor con dibujos y animales. Solo ese botón envía la imagen a Google; lo demás se hace en este PC.
 - Con **«Quitar el fondo»** puedes volver a ponerle su fondo.
 - **En el escritorio, el personaje sale de una esquina** al decir «Cacharro», contesta desde ahí y se esconde al acabar (con «Solo al hablar»; si no, se queda asomado). Elige la esquina y el tamaño, o déjalo dentro de la bola. Si apagas la bola flotante, tampoco sale.
