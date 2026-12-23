@@ -193,6 +193,21 @@
                     android:text="Cambia a la vez el móvil, la esfera del PC y la bola flotante."
                     android:textColor="@color/dim"
                     android:textSize="13sp" />
+
+                <LinearLayout style="@style/Card" android:layout_marginTop="16dp">
+                    <TextView style="@style/Section" android:text="Tu imagen en lugar de la esfera" />
+                    <Button android:id="@+id/imgElegir" style="@style/Btn" android:layout_width="match_parent" android:text="Elegir una imagen" />
+                    <TextView style="@style/Label" android:text="Lo mejor: una cara de frente en PNG con el fondo transparente. Cambia también en el PC." />
+                    <LinearLayout android:id="@+id/bocaBox" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
+                        <TextView style="@style/Label" android:text="Toca la boca de la imagen para que la mueva al hablar:" />
+                        <ImageView android:id="@+id/bocaImg" android:layout_width="match_parent" android:layout_height="280dp" android:contentDescription="Tu imagen: toca donde tiene la boca" android:scaleType="fitCenter" />
+                        <TextView style="@style/Label" android:text="Tamaño de la boca" />
+                        <SeekBar android:id="@+id/bocaAncho" android:layout_width="match_parent" android:layout_height="48dp" android:max="66" android:progress="16" />
+                        <Button android:id="@+id/bocaQuitar" style="@style/Btn" android:layout_width="match_parent" android:text="Sin boca (que solo se mueva)" />
+                        <Button android:id="@+id/imgQuitar" style="@style/Btn" android:layout_width="match_parent" android:text="Quitar la imagen y volver a la esfera" />
+                    </LinearLayout>
+                    <TextView android:id="@+id/imgMsg" style="@style/Label" />
+                </LinearLayout>
             </LinearLayout>
         </ScrollView>
 

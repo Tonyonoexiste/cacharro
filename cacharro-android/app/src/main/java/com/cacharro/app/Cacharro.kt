@@ -68,6 +68,21 @@ object Cacharro {
     fun ajustes(ctx: Context) = request(ctx, "/api/cacharro/ajustes", null, 10000)
     fun guardarAjustes(ctx: Context, cambios: JSONObject) =
         request(ctx, "/api/cacharro/ajustes", cambios, 15000, "PUT")
+    /** La imagen que sustituye a la esfera (PNG). Bloqueante. */
+    fun imagen(ctx: Context): ByteArray {
+        val conn = URL(server(ctx) + "/api/cacharro/imagen").openConnection() as HttpURLConnection
+        conn.connectTimeout = 8000; conn.readTimeout = 20000
+        conn.setRequestProperty("X-Cacharro-Token", token(ctx))
+        if (conn.responseCode != 200) throw IllegalStateException("No hay imagen")
+        return conn.inputStream.use { it.readBytes() }
+    }
+    fun ponerImagen(ctx: Context, base64: String) =
+        request(ctx, "/api/cacharro/imagen", JSONObject().put("datos", base64), 40000)
+    fun quitarImagen(ctx: Context) = request(ctx, "/api/cacharro/imagen/quitar", JSONObject(), 10000)
+    fun imagenVer(ctx: Context) = prefs(ctx).getLong("imagen", 0L)
+    fun imagenBoca(ctx: Context) = prefs(ctx).getString("boca", "[]")!!
+    fun setImagen(ctx: Context, ver: Long, boca: String) =
+        prefs(ctx).edit().putLong("imagen", ver).putString("boca", boca).apply()
     fun correos(ctx: Context) = request(ctx, "/api/cacharro/correos", null, 10000)
     fun anadirCorreo(ctx: Context, datos: JSONObject) = request(ctx, "/api/cacharro/correos", datos, 30000)
     fun calendarios(ctx: Context) = request(ctx, "/api/cacharro/calendarios", null, 10000)

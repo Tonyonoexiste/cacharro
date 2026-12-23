@@ -98,6 +98,9 @@
     color: var(--dim); font-size: 12px; }
   .sw button i { width: 34px; height: 34px; border-radius: 50%; }
   .sw button.on { border-color: var(--c); color: var(--text); }
+  #suelta { border: 2px dashed var(--line); border-radius: 14px; padding: 26px 16px; text-align: center; cursor: pointer; color: var(--dim); }
+  #suelta:hover, #suelta.on, #suelta:focus-visible { border-color: var(--c); color: var(--text); outline: none; }
+  #bocac { display: block; margin: 12px auto; max-width: 100%; cursor: crosshair; border-radius: 10px; background: #060a0e; }
   #mini { width: 230px; height: 230px; float: right; margin: -8px 0 0 16px; }
   input[type=color] { width: 48px; height: 36px; border: 1px solid var(--line); border-radius: 8px; background: none; padding: 2px; }
   input[type=range] { width: 260px; accent-color: var(--c); }
@@ -149,6 +152,20 @@
       <label style="display:flex;gap:10px;align-items:center;margin-top:10px;cursor:pointer">
         <input type="checkbox" id="bolanombre" style="width:auto"> Poner «CACHARRO» debajo de la bola (si no, solo la esfera)</label>
       <p class="hint">También desde el icono de Cacharro junto al reloj.</p>
+    </div>
+    <div class="card" id="imgcard">
+      <h2>Tu imagen en lugar de la esfera</h2>
+      <div id="suelta" tabindex="0" role="button">Pega aquí una imagen con <b>Ctrl + V</b>, arrástrala o haz clic para elegirla<br><span class="hint">PNG, JPG o WebP. Lo mejor: una cara de frente en PNG con el fondo transparente.</span></div>
+      <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
+      <div id="bocabox" hidden>
+        <p style="margin-top:16px"><b>Haz clic en la boca</b> de la imagen para que la mueva al hablar.</p>
+        <canvas id="bocac"></canvas>
+        <label for="bocaw">Tamaño de la boca</label>
+        <input type="range" id="bocaw" min="0.04" max="0.7" step="0.01" value="0.2">
+        <div class="row" style="margin-top:12px"><button class="btn" id="bocano">Sin boca (que solo se mueva)</button>
+          <button class="btn" id="imgno">Quitar la imagen y volver a la esfera</button></div>
+      </div>
+      <p class="hint" id="imgmsg" role="status"></p>
     </div>
   </div></section>
 
@@ -278,6 +295,37 @@ const hexRgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 const rgba = (c, a) => `rgba(${c[0]},${c[1]},${c[2]},${Math.max(0, Math.min(1, a))})`;
 const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
 
+/* La imagen del usuario en lugar de la esfera. Al abrir la boca, el labio de abajo baja (la barbilla
+   no se mueve) y deja un hueco oscuro. Las mismas cuentas que cacharro_imagen.py y SphereView.kt. */
+const IMG = { ver: 0, el: null, boca: [], buf: document.createElement("canvas") };
+function setImagen(ver, boca) {
+  IMG.boca = boca || [];
+  if (ver === IMG.ver) return;
+  IMG.ver = ver; IMG.el = null;
+  if (!ver) { pintaBoca(); return; }
+  const el = new Image();
+  el.onload = () => { if (IMG.ver !== ver) return; IMG.el = el; IMG.buf.width = el.naturalWidth; IMG.buf.height = el.naturalHeight; pintaBoca(); };
+  el.onerror = () => { if (IMG.ver === ver) IMG.ver = -1; };  // se vuelve a intentar en la próxima consulta
+  el.src = "/api/cacharro/imagen?v=" + ver;
+}
+function imagenHablando(o) {
+  const { el, boca, buf } = IMG;
+  if (!boca.length || o <= 0.01) return el;
+  const w = buf.width, h = buf.height, g = buf.getContext("2d");
+  g.clearRect(0, 0, w, h); g.drawImage(el, 0, 0);
+  const half = Math.max(1, boca[2] * w / 2), cx = boca[0] * w, my = Math.min(h - 2, Math.floor(boca[1] * h));
+  const lip = Math.min(h - my, Math.max(2, Math.round(half * 2.2)));
+  for (let x = Math.max(0, Math.ceil(cx - half)); x < Math.min(w, cx + half); x++) {
+    const gap = Math.min(lip * 0.6, half * 0.9 * o * (1 - ((x - cx) / half) ** 2));
+    if (gap < 0.5) continue;
+    g.fillStyle = "rgb(38,8,12)"; g.fillRect(x, my, 1, gap + 1);
+    g.drawImage(el, x, my, 1, lip, x, my + gap, 1, lip - gap);
+  }
+  return buf;
+}
+// cuánto abre la boca: sílabas con altibajos, para que no parezca un metrónomo
+const silabas = (t) => Math.max(0, Math.sin(t * 13) * 0.6 + Math.sin(t * 7.3 + 1) * 0.35 + Math.sin(t * 3.1) * 0.25);
+
 class Sphere {
   constructor(canvas, opts = {}) { this.c = canvas; this.x = canvas.getContext("2d"); this.state = "idle";
     this.col = hexRgb("#00e5ff"); this.acc = hexRgb("#ff9a1e"); this.cur = this.col; this.e = 0.3; this.k = 1;
@@ -305,6 +353,25 @@ class Sphere {
       v.addColorStop(0, rgba(C, 0.10)); v.addColorStop(0.5, rgba(C, 0.03)); v.addColorStop(1, "rgba(0,0,0,0)");
       g.fillStyle = v; g.fillRect(0, 0, W, H); }
     g.lineCap = "round";
+
+    if (IMG.el) { // la imagen del usuario en lugar de la esfera
+      const habla = this.state === "speaking", want = habla ? Math.min(1, silabas(t)) : 0;
+      this.o = (this.o || 0) + (want - (this.o || 0)) * Math.min(1, dt * 22);
+      const halo = g.createRadialGradient(cx, cy, R * 0.3, cx, cy, R * 1.25);
+      halo.addColorStop(0, rgba(C, 0.10 + 0.45 * this.e)); halo.addColorStop(1, rgba(C, 0));
+      g.fillStyle = halo; g.beginPath(); g.arc(cx, cy, R * 1.25, 0, 7); g.fill();
+      g.lineWidth = Math.max(2, R * 0.014);
+      if (this.state === "thinking") for (const a of [0, Math.PI]) {
+        g.strokeStyle = rgba(C, 0.9); g.beginPath(); g.arc(cx, cy, R * 1.06, this.ph * 0.9 + a, this.ph * 0.9 + a + 1.5); g.stroke(); }
+      else if (this.state !== "idle") { g.strokeStyle = rgba(C, 0.3 + 0.6 * this.e); g.beginPath(); g.arc(cx, cy, R * 1.06, 0, 7); g.stroke(); }
+      const im = imagenHablando(this.o), iw = IMG.el.naturalWidth, ih = IMG.el.naturalHeight, conBoca = IMG.boca.length > 0;
+      const k = R * 1.75 / Math.max(iw, ih) * (1 + 0.012 * Math.sin(t * 1.5) + (conBoca ? 0.01 : 0.08) * this.o);
+      g.save(); g.globalAlpha = this.state === "paused" ? 0.5 : 1;
+      g.translate(cx, cy + R * 0.012 * Math.sin(t * 1.1) - R * (conBoca ? 0.01 : 0.03) * this.o);
+      g.rotate((habla ? 0.018 : 0.006) * Math.sin(t * 1.9)); g.scale(k, k);
+      g.drawImage(im, -iw / 2, -ih / 2); g.restore();
+      return;
+    }
 
     // 1. anillo de marcas (como una esfera de reloj)
     const r1 = R * 1.0, rot1 = this.ph * 0.05;
@@ -359,6 +426,7 @@ class Sphere {
 }
 
 /* ============================ LA APP ============================ */
+let bocaPend = null;  // la boca que se está colocando, hasta que el PC la guarda
 const sphere = new Sphere($("#esfera"));
 const mini = new Sphere($("#mini"), { bg: false });
 let LOOK = { color: "", acento: "" }, AJ = null;
@@ -396,6 +464,7 @@ async function poll() {
     const d = await api("/api/cacharro/estado");
     sphere.state = d.estado; $("#estado").textContent = (STATES[d.estado] || STATES.idle).txt;
     if (d.color !== LOOK.color || d.acento !== LOOK.acento) applyColors(d.color, d.acento);
+    setImagen(d.imagen, bocaPend || d.boca);
     if (d.ultimo.at !== lastAt) { lastAt = d.ultimo.at;
       $("#dijiste").textContent = d.ultimo.tu ? "«" + d.ultimo.tu + "»" : ""; $("#respuesta").textContent = d.ultimo.cacharro; }
     if (Date.now() / 1000 - d.ultimo.at > 90) { $("#dijiste").textContent = ""; $("#respuesta").textContent = ""; }
@@ -470,6 +539,58 @@ $("#autobtn").onclick = async (e) => {
 api("/api/cacharro/desktop").then((d) => pintaAuto(!!d.bola_auto)).catch(() => {});
 $("#bolabtn").onclick = (e) => { e.stopPropagation(); ponBola(!$("#bola").checked); };
 api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
+// tu imagen: pegar, arrastrar o elegir; luego marcar la boca
+function pintaBoca() {
+  const el = IMG.el; $("#bocabox").hidden = !el; if (!el) return;
+  const c = $("#bocac"), k = Math.min(1, 380 / Math.max(el.naturalWidth, el.naturalHeight));
+  c.width = Math.round(el.naturalWidth * k); c.height = Math.round(el.naturalHeight * k);
+  const g = c.getContext("2d"); g.drawImage(el, 0, 0, c.width, c.height);
+  if (!IMG.boca.length) return;
+  const [x, y, w] = IMG.boca, rx = w * c.width / 2; $("#bocaw").value = w;
+  for (const [col, lw] of [["#000", 5], [LOOK.color || "#00e5ff", 2.5]]) { g.strokeStyle = col; g.lineWidth = lw;
+    g.beginPath(); g.ellipse(x * c.width, y * c.height, rx, Math.max(3, rx * 0.4), 0, 0, 7); g.stroke(); }
+}
+let bocaT; function ponBoca(b, ya) {
+  IMG.boca = bocaPend = b; pintaBoca(); clearTimeout(bocaT);
+  bocaT = setTimeout(async () => {
+    try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ boca: b }) });
+      $("#imgmsg").textContent = b.length ? "✓ Boca guardada. Arriba ves cómo queda al hablar." : "✓ Sin boca: la imagen se moverá al hablar."; }
+    catch (e) { $("#imgmsg").textContent = "✗ " + e.message; }
+    if (bocaPend === b) bocaPend = null;
+  }, ya ? 0 : 350);
+}
+async function ponImagen(f) {
+  if (!f) return;
+  if (!f.type.startsWith("image/")) { $("#imgmsg").textContent = "✗ Eso no es una imagen."; return; }
+  if (f.size > 20e6) { $("#imgmsg").textContent = "✗ Esa imagen pesa más de 20 MB."; return; }
+  $("#imgmsg").textContent = "Guardando la imagen…";
+  try {
+    const datos = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(new Error("No puedo leer esa imagen")); r.readAsDataURL(f); });
+    const d = await api("/api/cacharro/imagen", { method: "POST", body: JSON.stringify({ datos }) });
+    setImagen(d.imagen, d.boca); $("#imgmsg").textContent = "✓ Imagen puesta. Ahora haz clic en su boca.";
+  } catch (e) { $("#imgmsg").textContent = "✗ " + e.message; }
+}
+$("#suelta").onclick = () => $("#imgfile").click();
+$("#suelta").onkeydown = (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); $("#imgfile").click(); } };
+$("#imgfile").onchange = () => { ponImagen($("#imgfile").files[0]); $("#imgfile").value = ""; };
+document.addEventListener("paste", (e) => {
+  if (!document.body.classList.contains("tab-color")) return;
+  const f = [...e.clipboardData.files].find((x) => x.type.startsWith("image/"));
+  if (f) { e.preventDefault(); ponImagen(f); } else $("#imgmsg").textContent = "✗ Lo que has copiado no es una imagen.";
+});
+document.addEventListener("dragover", (e) => { e.preventDefault(); $("#suelta").classList.add("on"); });
+document.addEventListener("dragleave", () => $("#suelta").classList.remove("on"));
+document.addEventListener("drop", (e) => { e.preventDefault(); $("#suelta").classList.remove("on");
+  if (document.body.classList.contains("tab-color")) ponImagen(e.dataTransfer.files[0]); });
+$("#bocac").onclick = (e) => { const r = $("#bocac").getBoundingClientRect(), lim = (v) => Math.max(0, Math.min(1, v));
+  ponBoca([lim((e.clientX - r.left) / r.width), lim((e.clientY - r.top) / r.height), Number($("#bocaw").value)], true); };
+$("#bocaw").oninput = () => { if (IMG.boca.length) ponBoca([IMG.boca[0], IMG.boca[1], Number($("#bocaw").value)]); };
+$("#bocano").onclick = () => ponBoca([], true);
+$("#imgno").onclick = async () => {
+  if (!confirm("¿Quitar la imagen y volver a la esfera?")) return;
+  try { const d = await api("/api/cacharro/imagen/quitar", { method: "POST", body: "{}" }); setImagen(d.imagen, d.boca); $("#imgmsg").textContent = "✓ Has vuelto a la esfera."; }
+  catch (e) { $("#imgmsg").textContent = "✗ " + e.message; }
+};
 $("#cpick").onchange = () => saveColor($("#cpick").value, LOOK.acento);
 $("#apick").onchange = () => saveColor(LOOK.color, $("#apick").value);
 

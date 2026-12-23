@@ -15,6 +15,9 @@ POST /api/cacharro/correos/quitar {"correo"}  remove one
 GET  /api/cacharro/calendarios connected calendars (Google and Outlook) and the sign-in state
 POST /api/cacharro/calendarios {"tipo":"google"|"outlook"}  connect one (Google opens this PC's browser)
 POST /api/cacharro/calendarios/quitar {"tipo","cuenta"}  disconnect one
+GET  /api/cacharro/imagen      the picture shown instead of the sphere (404: the sphere)
+POST /api/cacharro/imagen {"datos": base64}  set it; its mouth goes in PUT ajustes "boca"
+POST /api/cacharro/imagen/quitar  back to the sphere
 
 From another device every request needs the phone key (X-Cacharro-Token or
 X-Ultron-Phone): phone_link.guard_middleware checks it, looking at the
@@ -24,6 +27,7 @@ site can't drive it: a foreign Origin is refused and writes must be JSON.
 
 from __future__ import annotations
 
+import base64
 import json
 import logging
 import os
@@ -52,7 +56,8 @@ _APAGAR = {"at": 0.0}
 _EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
 _LOG: list[dict[str, Any]] = []
 
-DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True}
+DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True,
+            "imagen": 0, "boca": []}  # imagen: when the picture was set (0 = the sphere); boca: [x, y, width], 0..1
 VOCES = {
     "es-ES-AlvaroNeural": "Álvaro (España)",
     "es-ES-ElviraNeural": "Elvira (España)",
@@ -276,6 +281,8 @@ def estado(request: Request) -> dict[str, Any]:
         "ultimo": dict(_EXCHANGE),
         "color": lk["color"],
         "acento": lk["acento"],
+        "imagen": lk["imagen"],
+        "boca": lk["boca"],
     }
 
 
@@ -307,6 +314,47 @@ def apagar(request: Request) -> dict[str, bool]:
 def desktop(request: Request) -> dict[str, Any]:
     _guard(request)
     return {**look(), "escuchar_at": _LISTEN["at"], "apagar_at": _APAGAR["at"]}
+
+
+# -- the user's picture instead of the sphere ---------------------------------------------------
+
+
+class _Imagen(BaseModel):
+    datos: str = Field(..., min_length=20, max_length=28_000_000)  # about 20 MB
+
+
+@router.get("/api/cacharro/imagen")
+def imagen(request: Request) -> FileResponse:
+    _guard(request)
+    from ultron import cacharro_imagen
+
+    if not look()["imagen"] or not cacharro_imagen.ruta().exists():
+        raise HTTPException(404, "No hay ninguna imagen")
+    return FileResponse(cacharro_imagen.ruta(), media_type="image/png", headers={"Cache-Control": "no-store"})
+
+
+@router.post("/api/cacharro/imagen")
+def poner_imagen(req: _Imagen, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    from ultron import cacharro_imagen
+
+    try:
+        cacharro_imagen.guardar(base64.b64decode(req.datos.split(",", 1)[-1]))
+    except ValueError as exc:  # also bad base64
+        raise HTTPException(400, str(exc) if "imagen" in str(exc) else "No puedo leer esa imagen") from exc
+    lk = {**look(), "imagen": int(time.time() * 1000), "boca": []}
+    _save_look(lk)
+    return {"imagen": lk["imagen"], "boca": lk["boca"]}
+
+
+@router.post("/api/cacharro/imagen/quitar")
+def quitar_imagen(request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    from ultron import cacharro_imagen
+
+    _save_look({**look(), "imagen": 0, "boca": []})
+    cacharro_imagen.ruta().unlink(missing_ok=True)
+    return {"imagen": 0, "boca": []}
 
 
 # -- settings ---------------------------------------------------------------------------------
@@ -356,6 +404,7 @@ class _Ajustes(BaseModel):
     bola: bool | None = None
     bola_auto: bool | None = None  # the ball only while you talk to Cacharro
     bola_nombre: bool | None = None  # "CACHARRO" under the floating ball
+    boca: list[float] | None = Field(None, max_length=3)  # the picture's mouth; [] = none
 
 
 @router.put("/api/cacharro/ajustes")
@@ -420,6 +469,10 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         lk["bola_auto"] = req.bola_auto
     if req.bola_nombre is not None:
         lk["bola_nombre"] = req.bola_nombre
+    if req.boca is not None:
+        if req.boca and not (len(req.boca) == 3 and all(0 <= v <= 1 for v in req.boca) and req.boca[2] >= 0.02):
+            raise HTTPException(400, "Posición de la boca no válida")
+        lk["boca"] = [round(v, 4) for v in req.boca]
     _save_look(lk)
     return ajustes(request)
 

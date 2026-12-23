@@ -22,6 +22,7 @@ import collections
 import ctypes
 import json
 import logging
+import math
 import os
 import queue
 import re
@@ -395,6 +396,7 @@ class Mouth:
         self.gen = 0
         self.busy = False
         self.last_spoke = 0.0
+        self.level: float | None = None  # Cacharro: how loud it is speaking now, 0..1 (moves the picture's mouth)
         self.said: collections.deque = collections.deque(maxlen=8)  # (time, sentence)
         self._sapi = None
         from ultron import ultron_voice
@@ -468,7 +470,9 @@ class Mouth:
             for i in range(0, len(data), block):
                 if gen != self.gen:
                     break
-                out.write(np.ascontiguousarray(data[i : i + block]))
+                part = data[i : i + block]
+                self.level = min(1.0, float(np.sqrt(np.mean(part**2))) * 6)
+                out.write(np.ascontiguousarray(part))
 
     def _loop(self) -> None:
         import comtypes
@@ -491,6 +495,7 @@ class Mouth:
                 log.warning("Speaking failed", exc_info=True)
             finally:
                 self.busy = False
+                self.level = None
                 self.last_spoke = time.time()
 
 
@@ -1139,10 +1144,15 @@ class Widget:
             self.canvas.bind(ev, fn)
         self._frame()
 
+    def _look_key(self) -> tuple:
+        s = self.app.s
+        return s.get("orb_color", PALETA_DEFECTO), s.get("imagen"), tuple(s.get("boca") or ())
+
     def _recolor(self) -> None:
         """(Re)draw every look in the chosen colour, off the UI thread (takes a few seconds)."""
         color = self.app.s.get("orb_color", PALETA_DEFECTO)
-        self.color = color
+        key = self.color = self._look_key()
+        imagen, boca = self.app.s.get("imagen"), self.app.s.get("boca") or []
         pal = paleta(color)
         self.canvas.itemconfigure(self.label, fill=pal[0] if pal else "#ff2a1f")
         pil: dict[str, list] = {}
@@ -1160,8 +1170,18 @@ class Widget:
                     "follow",
                     "error",
                 ):
-                    if self.color != color:  # changed again meanwhile
+                    if self.color != key:  # changed again meanwhile
                         return
+                    if imagen:  # Cacharro: the user's picture instead of the sphere
+                        try:
+                            from ultron import cacharro_imagen
+
+                            pil[st] = cacharro_imagen.frames(
+                                st, self.SIZE, *(pal or ("#ff2a1f", "#ff9a1e")), boca
+                            )
+                            continue
+                        except Exception:
+                            log.exception("The picture couldn't be drawn; using the sphere")
                     pil[st] = orb_frames(st, self.SIZE, color)
             except Exception:
                 log.exception("Orb rendering failed")
@@ -1237,7 +1257,7 @@ class Widget:
             self.root.destroy()
             return
         self._pill_frame()
-        if self.app.s.get("orb_color", PALETA_DEFECTO) != self.color:
+        if self._look_key() != self.color:
             self._recolor()
         state = self.app.state or "starting"
         named = self.app.s.get("widget_name", True)
@@ -1278,7 +1298,13 @@ class Widget:
             frames = self.frames.get(state) or self.frames.get("idle")
             if frames:
                 self.tick += 1  # Cacharro: 25 fps, every frame (the loops are long enough to be calm)
-                self.canvas.itemconfigure(self.img, image=frames[self.tick % len(frames)])
+                i = self.tick % len(frames)
+                if state == "speaking" and self.app.s.get("imagen") and state in self.frames:
+                    lv = self.app.mouth.level  # the mouth follows the voice (closed between sentences)
+                    if lv is None:
+                        lv = abs(math.sin(self.tick * 0.45)) if self.app.mouth.busy else 0.0
+                    i = min(len(frames) - 1, round(lv * (len(frames) - 1)))
+                self.canvas.itemconfigure(self.img, image=frames[i])
             elif self.tick % 50 == 0:
                 self.win.attributes("-topmost", True)
         self.root.after(40, self._frame)
@@ -1396,6 +1422,7 @@ class UltronApp:
                     self.s["voice"] = c.get("voz") or ""
                     self.s["widget_auto"] = bool(c.get("bola_auto"))
                     self.s["widget_name"] = c.get("bola_nombre", True) is not False
+                    self.s["boca"], self.s["imagen"] = c.get("boca") or [], c.get("imagen") or 0
                     if "bola" in c and bool(c["bola"]) != self.s.get("widget", True):
                         self.s["widget"] = bool(c["bola"])
                         save_settings(self.s)

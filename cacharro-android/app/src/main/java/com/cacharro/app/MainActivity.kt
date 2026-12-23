@@ -6,6 +6,8 @@ import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.net.Uri
@@ -57,6 +59,7 @@ class MainActivity : Activity() {
     private companion object {
         const val REQ_PERMS = 1
         const val REQ_DICTATE = 2
+        const val REQ_IMAGEN = 3
         val PALETAS = listOf(
             Triple("Cian", "#00e5ff", "#ff9a1e"), Triple("Rojo", "#ff2a1f", "#ff9a1e"), Triple("Azul", "#2f7bff", "#00e5ff"),
             Triple("Verde", "#1eff8c", "#ffd21e"), Triple("Morado", "#b44bff", "#ff4fd8"), Triple("Naranja", "#ff8a1e", "#ffd21e"),
@@ -102,6 +105,7 @@ class MainActivity : Activity() {
 
         // color
         buildSwatches()
+        prepararImagen()
 
         // ajustes: conexión
         val server = findViewById<EditText>(R.id.server)
@@ -241,7 +245,7 @@ class MainActivity : Activity() {
     /** Cada 2 s: el color elegido en el PC y lo último que se ha hablado (también por voz en el PC). */
     private val poller = object : Runnable {
         override fun run() {
-            if (Cacharro.server(this@MainActivity).isNotEmpty() && tab == "esfera") thread {
+            if (Cacharro.server(this@MainActivity).isNotEmpty() && (tab == "esfera" || tab == "color")) thread {
                 try {
                     val d = Cacharro.estado(this@MainActivity)
                     val c = d.optString("color"); val a = d.optString("acento")
@@ -250,6 +254,7 @@ class MainActivity : Activity() {
                         if (c.startsWith("#") && (c != Cacharro.color(this@MainActivity) || a != Cacharro.acento(this@MainActivity))) {
                             Cacharro.setColors(this@MainActivity, c, a); applyColors(c, a)
                         }
+                        aplicarImagen(d)
                         val at = u?.optDouble("at", 0.0) ?: 0.0
                         if (u != null && at != lastAt) {
                             lastAt = at
@@ -313,6 +318,151 @@ class MainActivity : Activity() {
         applyColors(c, a)
         if (Cacharro.server(this).isNotEmpty()) thread {
             try { Cacharro.guardarAjustes(this, JSONObject().put("color", c).put("acento", a)) } catch (_: Exception) { }
+        }
+    }
+
+    // ---------- tu imagen en lugar de la esfera ----------
+    private var imgVer = 0L
+    private var bajando = false
+    private var bocaPend = false  // colocando la boca: no pisarla con la del PC
+    private var bocaJob: Runnable? = null
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun prepararImagen() {
+        findViewById<Button>(R.id.imgElegir).setOnClickListener {
+            if (Cacharro.server(this).isEmpty()) { toast("Primero conecta con el PC en Ajustes"); return@setOnClickListener }
+            @Suppress("DEPRECATION")
+            startActivityForResult(Intent.createChooser(Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE), "Elige una imagen"), REQ_IMAGEN)
+        }
+        findViewById<Button>(R.id.imgQuitar).setOnClickListener {
+            android.app.AlertDialog.Builder(this).setMessage("¿Quitar la imagen y volver a la esfera?")
+                .setPositiveButton("Quitar") { _, _ -> imagenEnPc("Has vuelto a la esfera") { Cacharro.quitarImagen(this) } }
+                .setNegativeButton("Cancelar", null).show()
+        }
+        findViewById<Button>(R.id.bocaQuitar).setOnClickListener { ponBoca(floatArrayOf()) }
+        val bar = findViewById<android.widget.SeekBar>(R.id.bocaAncho)
+        bar.setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(b: android.widget.SeekBar, v: Int, user: Boolean) {
+                if (user && sphere.boca.size == 3) ponBoca(floatArrayOf(sphere.boca[0], sphere.boca[1], (v + 4) / 100f))
+            }
+            override fun onStartTrackingTouch(b: android.widget.SeekBar) {}
+            override fun onStopTrackingTouch(b: android.widget.SeekBar) {}
+        })
+        findViewById<android.widget.ImageView>(R.id.bocaImg).setOnTouchListener { v, ev ->
+            val bmp = sphere.imagen
+            if (ev.action == android.view.MotionEvent.ACTION_UP && bmp != null) {
+                val k = minOf(v.width.toFloat() / bmp.width, v.height.toFloat() / bmp.height)
+                val x = (ev.x - (v.width - bmp.width * k) / 2) / (bmp.width * k)
+                val y = (ev.y - (v.height - bmp.height * k) / 2) / (bmp.height * k)
+                if (x in 0f..1f && y in 0f..1f) ponBoca(floatArrayOf(x, y, (bar.progress + 4) / 100f))
+            }
+            true
+        }
+        // la última imagen, aunque el PC esté apagado
+        val f = java.io.File(filesDir, "imagen.png")
+        if (Cacharro.imagenVer(this) != 0L && f.exists()) BitmapFactory.decodeFile(f.path)?.let {
+            imgVer = Cacharro.imagenVer(this); sphere.imagen = it; mini.imagen = it
+        }
+        leerBoca(org.json.JSONArray(Cacharro.imagenBoca(this)))
+        pintaBoca()
+    }
+
+    private fun leerBoca(a: org.json.JSONArray?) {
+        val b = if (a != null && a.length() == 3) FloatArray(3) { a.getDouble(it).toFloat() } else floatArrayOf()
+        sphere.boca = b; mini.boca = b
+    }
+
+    /** Lo que dice el PC: qué imagen hay y dónde tiene la boca. La descarga solo si ha cambiado. */
+    private fun aplicarImagen(d: JSONObject) {
+        if (!d.has("imagen")) return
+        val ver = d.optLong("imagen")
+        val boca = d.optJSONArray("boca") ?: org.json.JSONArray()
+        if (ver == imgVer) {
+            if (!bocaPend && boca.toString() != Cacharro.imagenBoca(this)) {
+                Cacharro.setImagen(this, ver, boca.toString()); leerBoca(boca); pintaBoca()
+            }
+            return
+        }
+        if (ver == 0L) {
+            imgVer = 0L; sphere.imagen = null; mini.imagen = null; leerBoca(null)
+            Cacharro.setImagen(this, 0L, "[]"); java.io.File(filesDir, "imagen.png").delete(); pintaBoca()
+            return
+        }
+        if (bajando) return
+        bajando = true
+        thread {
+            val bytes = try { Cacharro.imagen(this) } catch (_: Exception) { null }
+            val bmp = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+            if (bmp != null) java.io.File(filesDir, "imagen.png").writeBytes(bytes)
+            runOnUiThread {
+                bajando = false
+                if (bmp != null) {
+                    imgVer = ver; sphere.imagen = bmp; mini.imagen = bmp; leerBoca(boca)
+                    Cacharro.setImagen(this, ver, boca.toString()); pintaBoca()
+                }
+            }
+        }
+    }
+
+    private fun pintaBoca() {
+        val bmp = sphere.imagen
+        findViewById<View>(R.id.bocaBox).visibility = if (bmp == null) View.GONE else View.VISIBLE
+        if (bmp == null) return
+        val m = bmp.copy(Bitmap.Config.ARGB_8888, true)
+        val b = sphere.boca
+        if (b.size == 3) {
+            findViewById<android.widget.SeekBar>(R.id.bocaAncho).progress = Math.round(b[2] * 100) - 4
+            val rx = b[2] * m.width / 2; val ry = maxOf(4f, rx * 0.4f)
+            val box = android.graphics.RectF(b[0] * m.width - rx, b[1] * m.height - ry, b[0] * m.width + rx, b[1] * m.height + ry)
+            val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { style = android.graphics.Paint.Style.STROKE }
+            val cv = android.graphics.Canvas(m); val u = maxOf(m.width, m.height) / 160f
+            p.color = Color.BLACK; p.strokeWidth = u * 2; cv.drawOval(box, p)
+            p.color = Color.parseColor(Cacharro.color(this)); p.strokeWidth = u; cv.drawOval(box, p)
+        }
+        findViewById<android.widget.ImageView>(R.id.bocaImg).setImageBitmap(m)
+    }
+
+    private fun imgMsg(t: String) { findViewById<TextView>(R.id.imgMsg).text = t }
+
+    private fun ponBoca(b: FloatArray) {
+        bocaPend = true
+        sphere.boca = b; mini.boca = b; pintaBoca()
+        bocaJob?.let { ui.removeCallbacks(it) }
+        val job = Runnable {
+            thread {
+                val a = org.json.JSONArray(); b.forEach { a.put(Math.round(it * 10000) / 10000.0) }
+                val err = try { Cacharro.guardarAjustes(this, JSONObject().put("boca", a)); null } catch (e: Exception) { e.message ?: "Error" }
+                runOnUiThread {
+                    if (sphere.boca === b) {
+                        bocaPend = false
+                        if (err == null) Cacharro.setImagen(this, imgVer, a.toString())
+                    }
+                    imgMsg(if (err != null) "❌ $err" else if (b.isEmpty()) "✅ Sin boca: la imagen se moverá al hablar" else "✅ Boca guardada. Arriba ves cómo queda al hablar")
+                }
+            }
+        }
+        bocaJob = job
+        ui.postDelayed(job, 400)
+    }
+
+    private fun imagenEnPc(ok: String, llamada: () -> JSONObject) {
+        thread {
+            try { val d = llamada(); runOnUiThread { aplicarImagen(d); imgMsg("✅ $ok") } }
+            catch (e: Exception) { runOnUiThread { imgMsg("❌ ${e.message}") } }
+        }
+    }
+
+    private fun subirImagen(uri: Uri) {
+        imgMsg("Guardando la imagen…")
+        imagenEnPc("Imagen puesta. Ahora toca su boca") {
+            val src = if (Build.VERSION.SDK_INT >= 28) android.graphics.ImageDecoder.decodeBitmap(android.graphics.ImageDecoder.createSource(contentResolver, uri)) { d, info, _ ->
+                    d.allocator = android.graphics.ImageDecoder.ALLOCATOR_SOFTWARE
+                    val k = 1000f / maxOf(info.size.width, info.size.height)
+                    if (k < 1) d.setTargetSize(maxOf(1, (info.size.width * k).toInt()), maxOf(1, (info.size.height * k).toInt()))
+                } else contentResolver.openInputStream(uri)!!.use { s -> BitmapFactory.decodeStream(s) } ?: throw IllegalStateException("No puedo abrir esa imagen")
+            val out = java.io.ByteArrayOutputStream()
+            src.compress(Bitmap.CompressFormat.PNG, 100, out)
+            Cacharro.ponerImagen(this, android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP))
         }
     }
 
@@ -523,6 +673,7 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQ_IMAGEN) { data?.data?.takeIf { resultCode == RESULT_OK }?.let { subirImagen(it) }; return }
         if (requestCode != REQ_DICTATE) return
         dictating = false
         render()

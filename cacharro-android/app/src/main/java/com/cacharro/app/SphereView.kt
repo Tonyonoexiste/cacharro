@@ -1,10 +1,12 @@
 package com.cacharro.app
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RadialGradient
+import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.util.AttributeSet
@@ -34,6 +36,74 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stars = Array(36) { floatArrayOf((Math.random() * 6.283).toFloat(), 0.45f + (Math.random() * 0.5).toFloat(), 0.2f + Math.random().toFloat(), Math.random().toFloat()) }
 
+    /** La imagen del usuario en lugar de la esfera (null = la esfera) y su boca: [x, y, ancho], 0..1. */
+    var imagen: Bitmap? = null
+    var boca = floatArrayOf()
+    private var open = 0f
+    private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private var patch: Bitmap? = null
+
+    /** Las mismas cuentas que cacharro_imagen.py: el labio de abajo baja y queda un hueco oscuro. */
+    private fun drawBoca(canvas: Canvas, bmp: Bitmap, o: Float) {
+        val w = bmp.width; val h = bmp.height
+        val half = maxOf(1f, boca[2] * w / 2)
+        val mx = boca[0] * w
+        val my = min(h - 2, (boca[1] * h).toInt())
+        val lip = min(h - my, maxOf(2, Math.round(half * 2.2f)))
+        val x0 = maxOf(0, kotlin.math.ceil(mx - half).toInt())
+        val x1 = min(w, (mx + half).toInt() + 1)
+        if (x1 <= x0) return
+        var p = patch
+        if (p == null || p.width != x1 - x0 || p.height != lip) {
+            p = Bitmap.createBitmap(x1 - x0, lip, Bitmap.Config.ARGB_8888); patch = p
+        }
+        p.eraseColor(Color.TRANSPARENT)
+        val pc = Canvas(p)
+        val dark = Paint().apply { color = Color.rgb(38, 8, 12) }
+        val src = Rect(); val dst = RectF()
+        for (x in x0 until x1) {
+            val u = (x - mx) / half
+            val gap = min(lip * 0.6f, half * 0.9f * o * (1 - u * u)).coerceAtLeast(0f)
+            val px = (x - x0).toFloat()
+            if (gap >= 0.5f) pc.drawRect(px, 0f, px + 1, gap + 1, dark)
+            src.set(x, my, x + 1, my + lip); dst.set(px, gap, px + 1, lip.toFloat())
+            pc.drawBitmap(bmp, src, dst, null)
+        }
+        canvas.drawBitmap(p, x0.toFloat(), my.toFloat(), bmpPaint)
+    }
+
+    private fun drawImagen(canvas: Canvas, bmp: Bitmap, c: IntArray, t: Float, dt: Float) {
+        val cx = width / 2f; val cy = height / 2f; val r = min(width, height) * 0.46f
+        val habla = state == "speaking"
+        val want = if (habla) (sin(t * 13) * 0.6f + sin(t * 7.3f + 1) * 0.35f + sin(t * 3.1f) * 0.25f).coerceIn(0f, 1f) else 0f
+        open += (want - open) * min(1f, dt * 22)
+        paint.style = Paint.Style.FILL
+        paint.shader = RadialGradient(cx, cy, r * 1.08f, argb(c, 0.10f + 0.45f * e), argb(c, 0f), Shader.TileMode.CLAMP)
+        canvas.drawCircle(cx, cy, r * 1.08f, paint)
+        paint.shader = null
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = r * 0.014f
+        val rr = r * 1.04f
+        if (state == "thinking") {
+            paint.color = argb(c, 0.9f)
+            val a = ph * 0.9f * 57.3f
+            for (i in 0..1) canvas.drawArc(RectF(cx - rr, cy - rr, cx + rr, cy + rr), a + i * 180, 86f, false, paint)
+        } else if (state != "idle") {
+            paint.color = argb(c, 0.3f + 0.6f * e)
+            canvas.drawCircle(cx, cy, rr, paint)
+        }
+        val conBoca = boca.size == 3
+        val s = r * 1.72f / maxOf(bmp.width, bmp.height) * (1 + 0.012f * sin(t * 1.5f) + (if (conBoca) 0.01f else 0.08f) * open)
+        canvas.save()
+        canvas.translate(cx, cy + r * 0.012f * sin(t * 1.1f) - r * (if (conBoca) 0.01f else 0.03f) * open)
+        canvas.rotate((if (habla) 1f else 0.35f) * sin(t * 1.9f))
+        canvas.scale(s, s)
+        canvas.translate(-bmp.width / 2f, -bmp.height / 2f)
+        canvas.drawBitmap(bmp, 0f, 0f, bmpPaint)
+        if (conBoca && open > 0.01f) drawBoca(canvas, bmp, open)
+        canvas.restore()
+    }
+
     fun setColors(c: Int, a: Int) {
         col = intArrayOf(Color.red(c), Color.green(c), Color.blue(c))
         acc = intArrayOf(Color.red(a), Color.green(a), Color.blue(a))
@@ -47,7 +117,7 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         val now = System.nanoTime()
         val dt = if (last == 0L) 0.016f else min(0.05f, (now - last) / 1e9f)
         last = now
-        val t = now / 1e9f
+        val t = (now / 1_000_000 % 10_000_000) / 1000f  // en segundos, sin perder precisión tras días encendido
         val (sk, se) = when (state) {
             "hearing" -> 1.6f to 0.75f
             "thinking" -> 3.2f to 0.6f
@@ -70,6 +140,11 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         cur = mix(cur, want, min(1f, dt * 4))
         val c = cur
         val a = if (state == "thinking") col else acc
+        imagen?.let {
+            drawImagen(canvas, it, c, t, dt)
+            if (isShown) postInvalidateOnAnimation()
+            return
+        }
 
         val w = width.toFloat()
         val h = height.toFloat()
