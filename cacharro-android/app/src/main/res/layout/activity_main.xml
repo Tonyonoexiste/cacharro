@@ -179,6 +179,14 @@
                     android:layout_height="220dp" />
 
                 <LinearLayout style="@style/Card" android:layout_marginTop="16dp">
+                    <TextView style="@style/Section" android:text="Nombre" />
+                    <TextView style="@style/Label" android:text="Cómo quieres llamarlo. Cambia también en el PC." />
+                    <EditText android:id="@+id/nombreIn" style="@style/Field" android:inputType="textCapWords" android:maxLength="20" />
+                    <Button android:id="@+id/nombreBtn" style="@style/Btn" android:layout_width="match_parent" android:text="Guardar nombre" />
+                    <TextView android:id="@+id/nombreMsg" style="@style/Label" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Card" android:layout_marginTop="16dp">
                     <TextView style="@style/Section" android:text="Tu personaje" />
                     <Button android:id="@+id/imgElegir" style="@style/Btn" android:layout_width="match_parent" android:text="Elegir una imagen" />
                     <TextView style="@style/Label" android:text="Pon tu imagen en lugar de la esfera. El PC le quita el fondo y busca la boca." />

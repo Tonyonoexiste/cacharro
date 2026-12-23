@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ultron import cacharro_pantalla
+from ultron import cacharro_nombre, cacharro_pantalla
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -455,7 +455,7 @@ def _bugbounty_enabled() -> bool:
 
 def _guard_prompt() -> str:
     return (
-        _GUARD_INTRO
+        cacharro_nombre.poner(_GUARD_INTRO.replace("Si te llaman Ultron, eres Cacharro. ", ""))
         + (_GUARD_DESKTOP if desktop_control_enabled() else "")
         + _GUARD_CORE_TOOLS
         + (_GUARD_BUGBOUNTY if _bugbounty_enabled() else "")
@@ -1029,6 +1029,17 @@ def _self_dev_go(m: re.Match[str]) -> tuple[str, dict[str, Any]] | None:
 _VOICE_SETUP = {"at": 0.0}  # the Ultron window opens its voice setup when this moves
 
 
+def _llamarse(n: str) -> str:
+    """Cacharro: "a partir de ahora te llamas Albert"."""
+    from ultron.server.cacharro_api import poner_nombre
+
+    try:
+        n = poner_nombre(n)
+    except ValueError as exc:
+        return str(exc)
+    return f"Hecho. A partir de ahora me llamo {n}: llámame diciendo «oye {n}»."
+
+
 def _voice_setup() -> str:
     _VOICE_SETUP["at"] = time.time()
     return "Opening the voice setup. Read each sentence on screen when you're ready."
@@ -1114,6 +1125,7 @@ _INSTANT_ES: list[tuple[re.Pattern[str], Any]] = [
         lambda m: ("read_screen", {"question": m.group(0)}),
     ),
     (re.compile(r"(rein[ií]ciate|reinicia(te)?( cacharro)?|recarga(te)?)", re.I), lambda m: _restart()),
+    (cacharro_nombre.CAMBIAR, lambda m: _llamarse(m.group("n"))),
     (re.compile(r"(olvida|borra) mi voz", re.I), lambda m: _forget_voice()),
     (re.compile(r"(aprende|graba|memoriza|configura) mi voz", re.I), lambda m: _voice_setup()),
     (re.compile(r"(abre|abrir|lanza|arranca|inicia|ejecuta) (el |la |los |las )?([a-z][a-z ]{1,30})", re.I),
@@ -1387,7 +1399,7 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 
 def _instant(conv: str, said: str) -> str | None:
-    text = _FILLER.sub("", said.strip())
+    text = _FILLER.sub("", cacharro_nombre.quitar(said.strip()))
     for pat, act in _INSTANT:
         m = pat.fullmatch(text)
         if not m:

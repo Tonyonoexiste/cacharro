@@ -38,7 +38,7 @@ from urllib.parse import urlparse
 import httpx
 import numpy as np
 
-from ultron import voice_id
+from ultron import cacharro_nombre, voice_id
 from ultron.core.paths import get_config_dir
 
 # Cacharro: the venv may live outside the code folder (e.g. %USERPROFILE%\.openjarvis\venv,
@@ -78,16 +78,7 @@ _STOP = re.compile(
     r"^\W*(stop|wait|enough|quiet|shut up|cancel|para|p[aá]rate|espera|basta|calla|c[aá]llate|silencio|cancela|d[eé]jalo)\b\W*$",
     re.I,
 )
-# ponytail: speech-to-text spellings of "Ultron"; add more here if it misses you.
-# Cacharro: cómo lo escribe Whisper cuando oye "cacharro" (añade aquí si no te entiende).
-_ULTRON = r"(cacharro|cacharros|cacharo|cacharrito|kacharro|catcharro|gacharro|cachorro|cacharra|ca charro|caja rro|casarro|cajarro|kasarro|cachaarro|ultron)"
-_WAKE_PREFIX = re.compile(
-    r"^\W*(hey|hei|hi|he|ey|eh|ei|ay|y|oye|hoy|oiga|hola|okay|ok|vale)?\W*" + _ULTRON + r"\b\W*", re.I
-)
-_WAKE_ANY = re.compile(
-    r"\b" + _ULTRON + r"\b", re.I
-)  # detection: "Ultron" anywhere in the burst
-_STT_HINTS = "Oye Cacharro. Gmail, correo, Telegram, calendario, recordatorio, YouTube, Chrome, Spotify, WhatsApp, volumen."
+_STT_HINTS = "Oye {}. Gmail, correo, Telegram, calendario, recordatorio, YouTube, Chrome, Spotify, WhatsApp, volumen."
 LANG = os.environ.get("CACHARRO_LANG", "es")
 
 
@@ -506,7 +497,7 @@ def _persona(text: str) -> str:
     from ultron.engine.openai_compat_engines import OmniRouteEngine
 
     text = OmniRouteEngine._persona(text)
-    text = re.sub(r"\bUltron\b", "Cacharro", text)
+    text = cacharro_nombre.poner(text)
     creator = os.environ.get("ULTRON_CREATOR", "").strip()
     if creator:  # swapped in on this PC only, right before speaking
         text = re.sub(
@@ -532,11 +523,11 @@ class Brain:
     def ask(self, text: str, on_text=None) -> str:
         self.history.append({"role": "user", "content": text})
         messages = [
-            {"role": "system", "content": self.SYSTEM},
+            {"role": "system", "content": cacharro_nombre.poner(self.SYSTEM)},
             {"role": "user", "content": "¿Quién eres?"},
             {
                 "role": "assistant",
-                "content": "Soy Cacharro, tu asistente personal. ¿En qué te ayudo?",
+                "content": f"Soy {cacharro_nombre.nombre()}, tu asistente personal. ¿En qué te ayudo?",
             },
             *self.history[-12:],
         ]
@@ -676,7 +667,7 @@ class Ears:
             beam_size=1,
             # the tiny CPU model needs the nudge to spell it; the big GPU model hears
             # "Cacharro" fine without it, and with it wrote "Cacharro" for other words
-            hotwords="Cacharro" if hint else None,
+            hotwords=cacharro_nombre.nombre() if hint else None,
             without_timestamps=True,
         )
         heard = " ".join(seg.text for seg in segs)
@@ -778,16 +769,16 @@ class Ears:
                 burst_end = time.time()
                 # Cacharro: a call is "(Oye) Cacharro…" at the START of what you say after a
                 # pause; the name in the middle of a sentence doesn't wake it.
-                m = _WAKE_PREFIX.match(heard) if fresh else None
-                if not m and _WAKE_ANY.search(heard):
+                fin = cacharro_nombre.llamada(heard) if fresh else None
+                if fin is None and cacharro_nombre.presente(heard):
                     log.info("Name heard, but not as a call: ignored")
-                if m and voice_id.is_owner(audio):
+                if fin is not None and voice_id.is_owner(audio):
                     mouth.stop()
                     self.app.set_state("hearing")
                     _ding()
                     # Cacharro: just "Cacharro…" (a pause before the request): wait for it
                     # instead of stopping at the first silence and asking "¿Sí? Dime".
-                    said_more = bool(re.search(r"\w{2,}", heard[m.end():]))
+                    said_more = bool(re.search(r"\w{2,}", heard[fin:]))
                     self._hear(stream, stt, frames, noise, wake_word=True, voiced=said_more)
                 elif (
                     mouth.speaking
@@ -837,11 +828,11 @@ class Ears:
             without_timestamps=True,
             # the hint words help the small CPU model; the GPU model hears fine without
             # them (and they made it twice as slow)
-            initial_prompt=None if getattr(self, "gpu", False) else _STT_HINTS,
+            initial_prompt=None if getattr(self, "gpu", False) else _STT_HINTS.format(cacharro_nombre.nombre()),
             hotwords=os.environ.get("ULTRON_STT_HOTWORDS", "").strip() or None,
         )
         text = " ".join(seg.text for seg in segs).strip()
-        text = _WAKE_PREFIX.sub("", text).strip()
+        text = cacharro_nombre.quitar(text).strip()
         log.info("Heard: %s", text[:200])
         if not text or _HALLUCINATION.match(text):
             if wake_word:
@@ -1139,7 +1130,8 @@ class Widget:
         key = self.color = self._look_key()
         imagen, boca = self.app.s.get("imagen"), self.app.s.get("boca") or []
         pal = paleta(color)
-        self.rotulo = self._rotulo(pal[0] if pal else "#ff2a1f")
+        self.color_rotulo, self.nombre = pal[0] if pal else "#ff2a1f", cacharro_nombre.nombre()
+        self.rotulo = self._rotulo(self.color_rotulo)
         pil: dict[str, list] = {}
         self.pil = pil
 
@@ -1174,19 +1166,22 @@ class Widget:
         threading.Thread(target=render, daemon=True, name="ultron-orb").start()
 
     def _rotulo(self, color: str):
-        """"CACHARRO" for under the ball, with a soft shadow so it reads on any wallpaper."""
+        """Its name for under the ball, with a soft shadow so it reads on any wallpaper."""
         from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-        w, h = self.SIZE, self.LABEL_H
+        w, h, texto = self.SIZE, self.LABEL_H, self.nombre.upper()
         try:
-            font = ImageFont.truetype("segoeuib.ttf", max(12, round(w * 0.145)))
+            t = max(12, round(w * 0.145))
+            font = ImageFont.truetype("segoeuib.ttf", t)
+            if (largo := font.getlength(texto)) > w - 6:  # a long name, smaller
+                font = ImageFont.truetype("segoeuib.ttf", max(7, int(t * (w - 6) / largo)))
         except OSError:
             font = ImageFont.load_default()
         sombra = Image.new("RGBA", (w, h), (2, 8, 14, 0))
-        ImageDraw.Draw(sombra).text((w / 2, h / 2), "CACHARRO", font=font, anchor="mm", fill=(2, 8, 14, 255), stroke_width=1)
+        ImageDraw.Draw(sombra).text((w / 2, h / 2), texto, font=font, anchor="mm", fill=(2, 8, 14, 255), stroke_width=1)
         sombra = sombra.filter(ImageFilter.GaussianBlur(w / 64))
         out = Image.alpha_composite(sombra, sombra)
-        ImageDraw.Draw(out).text((w / 2, h / 2), "CACHARRO", font=font, anchor="mm", fill=color)
+        ImageDraw.Draw(out).text((w / 2, h / 2), texto, font=font, anchor="mm", fill=color)
         return out
 
     def _pill_init(self, tk, sw: int) -> None:  # noqa: ANN001
@@ -1278,6 +1273,9 @@ class Widget:
         self._pill_frame()
         if self._look_key() != self.color:
             self._recolor()
+        if self.nombre != cacharro_nombre.nombre():
+            self.nombre = cacharro_nombre.nombre()
+            self.rotulo = self._rotulo(self.color_rotulo)
         state = self.app.state or "starting"
         visible = self.app.s.get("widget", True)
         if visible and self.app.s.get("widget_auto"):
@@ -1374,7 +1372,7 @@ class UltronApp:
         "starting": (110, 110, 110),
     }
     TIPS = {
-        "idle": 'Cacharro: di "oye cacharro"',
+        "idle": 'Cacharro: di "oye Cacharro"',
         "follow": "Cacharro: te escucho",
         "hearing": "Cacharro: oyendo",
         "thinking": "Cacharro: pensando",
@@ -1416,7 +1414,7 @@ class UltronApp:
         self.state = state
         report_state(state)
         self.icon.icon = self._image(self._rgb_state(state))
-        self.icon.title = self.TIPS[state]
+        self.icon.title = cacharro_nombre.poner(self.TIPS[state])
 
     def _events(self) -> None:
         """Speak reminders / morning brief and pause while the HUD listens."""
@@ -1530,7 +1528,7 @@ class UltronApp:
         ]
         return pystray.Menu(
             Item("Abrir Cacharro", lambda *_: self.click(), default=True),
-            Item("Escúchame (sin decir «oye cacharro»)", lambda *_: self.listen_now()),
+            Item(lambda _i: f"Escúchame (sin decir «oye {cacharro_nombre.nombre()}»)", lambda *_: self.listen_now()),
             Item(
                 "Ultron avanzado (necesita Node.js)",
                 lambda *_: open_hud(),
@@ -1543,7 +1541,7 @@ class UltronApp:
                 checked=lambda _i: self.s.get("widget", True),
             ),
             Item(
-                'Escuchando ("oye cacharro")',
+                lambda _i: f'Escuchando ("oye {cacharro_nombre.nombre()}")',
                 self._toggle("listening"),
                 checked=lambda _i: self.s["listening"],
             ),
@@ -1636,7 +1634,7 @@ class UltronApp:
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
         threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()
-        self.mouth.say("Cacharro listo.")
+        self.mouth.say(_persona("Cacharro listo."))
 
     def run(self) -> None:
         import pystray
@@ -1750,11 +1748,11 @@ def main() -> None:
 if __name__ == "__main__":
     if "--check" in sys.argv:  # quick self-check, no mic or tray
         assert (
-            _WAKE_PREFIX.sub("", "Oye Cacharro, ¿qué hora es?").strip() == "qué hora es?"
+            cacharro_nombre.quitar("Oye Cacharro, ¿qué hora es?").strip() == "qué hora es?"
         )
-        assert _WAKE_PREFIX.sub("", "Hey, cacharro abre Spotify").strip() == "abre Spotify"
-        assert _WAKE_ANY.search("oye kacharro pon música") and _WAKE_ANY.search("Cacharro.")
-        assert not _WAKE_ANY.search("he comprado un carro nuevo")
+        assert cacharro_nombre.quitar("Hey, cacharro abre Spotify").strip() == "abre Spotify"
+        assert cacharro_nombre.presente("oye kacharro pon música") and cacharro_nombre.presente("Cacharro.")
+        assert not cacharro_nombre.presente("he comprado un carro nuevo")
         assert _HALLUCINATION.match("Gracias.") and not _HALLUCINATION.match(
             "gracias por la ayuda"
         )

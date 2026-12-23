@@ -66,7 +66,7 @@ _LOG: list[dict[str, Any]] = []
 
 DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True,
             "imagen": 0, "imagen_id": "", "boca": [],
-            "personaje": "derecha", "personaje_tam": 0.4}
+            "personaje": "derecha", "personaje_tam": 0.4, "nombre": "Cacharro"}
 # imagen: changes whenever the picture does (0 = the sphere); imagen_id: which one of the history;
 # boca: [x, y, width], 0..1; personaje: the corner of the desktop the picture leans out of
 # ("derecha", "izquierda" or "" = inside the ball); personaje_tam: its height, part of the screen's
@@ -120,6 +120,16 @@ def look() -> dict[str, Any]:
     except (OSError, ValueError):
         d = {}
     return {**DEFAULTS, **{k: v for k, v in d.items() if k in DEFAULTS}}
+
+
+def poner_nombre(n: str) -> str:
+    """The name it answers to; ValueError if it isn't a good one."""
+    from ultron import cacharro_nombre
+
+    n = cacharro_nombre.limpiar(n)
+    with _LOOK_LOCK:
+        _save_look({**look(), "nombre": n})
+    return n
 
 
 def _save_look(d: dict[str, Any]) -> None:
@@ -295,6 +305,7 @@ def estado(request: Request) -> dict[str, Any]:
         "acento": lk["acento"],
         "imagen": lk["imagen"],
         "boca": lk["boca"],
+        "nombre": lk["nombre"],
         "version": int((APP_DIR / "index.html").stat().st_mtime),  # the open window reloads when it changes
     }
 
@@ -545,6 +556,7 @@ class _Ajustes(BaseModel):
     boca: list[float] | None = Field(None, max_length=3)  # the picture's mouth; [] = none
     personaje: str | None = Field(None, pattern="^(derecha|izquierda|)$")
     personaje_tam: float | None = Field(None, ge=0.15, le=0.8)
+    nombre: str | None = Field(None, max_length=60)  # what you call it; "" = Cacharro again
 
 
 @router.put("/api/cacharro/ajustes")
@@ -584,6 +596,11 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
         keys["AZURE_SPEECH_REGION"] = req.azure_region.strip().lower()
     if req.azure_clave and req.azure_clave.strip():
         keys["AZURE_SPEECH_KEY"] = req.azure_clave.strip()
+    if req.nombre is not None:
+        try:
+            poner_nombre(req.nombre)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
     if keys:
         _write_keys(keys)
     with _LOOK_LOCK:  # two quick changes at once must not undo each other

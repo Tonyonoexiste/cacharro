@@ -6,7 +6,6 @@ import android.os.Looper
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
-import java.text.Normalizer
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -17,9 +16,10 @@ object Cacharro {
 
     fun server(ctx: Context): String = prefs(ctx).getString("server", "")!!.trim().trimEnd('/')
     fun token(ctx: Context): String = prefs(ctx).getString("token", "")!!.trim()
-    fun wakeWords(ctx: Context): List<String> =
-        prefs(ctx).getString("wake", "hey cacharro, oye cacharro, cacharro")!!
-            .split(",").map { it.trim() }.filter { it.isNotEmpty() }
+    /** Cómo se llama: se elige en el PC (o aquí) y vale para los dos. */
+    fun nombre(ctx: Context): String = prefs(ctx).getString("nombre", "Cacharro")!!
+    fun setNombre(ctx: Context, n: String) = prefs(ctx).edit().putString("nombre", n).apply()
+    fun wakeWords(ctx: Context): List<String> = nombre(ctx).let { listOf("oye $it", "hey $it", it) }
     fun listenEnabled(ctx: Context) = prefs(ctx).getBoolean("listen", false)
 
     fun save(ctx: Context, server: String, token: String) {
@@ -105,16 +105,8 @@ object Cacharro {
         e.message ?: "Algo ha fallado."
     }
 
-    // ---------- palabra de activación ----------
-    fun normalize(t: String): String =
-        Normalizer.normalize(t.lowercase(), Normalizer.Form.NFD).replace(Regex("\\p{Mn}+"), "")
-
-    /** null = no han dicho "cacharro"; "" = sólo lo han llamado; otro texto = la orden. */
-    fun extractCommand(ctx: Context, heard: String): String? {
-        val alts = wakeWords(ctx).sortedByDescending { it.length }.joinToString("|") { Regex.escape(normalize(it)) }
-        val re = Regex("\\b(?:$alts|[ck]ach?arr?o)\\b[\\s,]*(.*)$")
-        return re.find(normalize(heard))?.groupValues?.get(1)?.trim()
-    }
+    /** null = no han dicho su nombre; "" = sólo lo han llamado; otro texto = la orden. */
+    fun extractCommand(ctx: Context, heard: String): String? = Nombre.orden(nombre(ctx), heard)
 
     // ---------- registro de la conversación (lo ve la pantalla principal) ----------
     private val main = Handler(Looper.getMainLooper())

@@ -31,6 +31,8 @@ Sigue teniendo todo lo de OpenUltron: reconoce solo **tu voz** (di "aprende mi v
 
 El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia en todos.
 
+**Cambiarle el nombre:** en **Personalización › Nombre** (en el PC o en el móvil), o diciéndole «a partir de ahora te llamas Albert». Vale para los dos y deja de responder a «Cacharro»; déjalo vacío para volver. Van mejor los nombres de dos o más sílabas que no se digan al hablar.
+
 **Ver tu pantalla:** di «Cacharro, mira mi pantalla y dime qué error sale», «léeme lo que pone en la pantalla» o «tradúceme lo que hay en la pantalla». Hace una captura del monitor en el que estás (o «la otra pantalla», «mis dos pantallas»), la manda a Gemini (Google) y te contesta. Solo mira cuando se lo pides y no guarda la captura. Necesita la clave de Gemini.
 
 **Tu imagen en lugar de la esfera:** en la pestaña **Personalización**, pega una imagen con Ctrl + V (o arrástrala, o elígela). Cacharro le quita el fondo, la guarda en PNG y busca la boca; al hablar, la abre y la cierra. Sale en la ventana del PC, en la bola flotante y en el móvil (desde el móvil también se puede elegir).

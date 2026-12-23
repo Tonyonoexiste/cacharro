@@ -143,6 +143,8 @@ class MainActivity : Activity() {
         }
 
         applyColors(Cacharro.color(this), Cacharro.acento(this))
+        findViewById<Button>(R.id.nombreBtn).setOnClickListener { guardarNombre() }
+        pintaNombre()
         if (Cacharro.listenEnabled(this) && Cacharro.status == "apagado") startListening()
         showTab(if (Cacharro.server(this).isEmpty()) "ajustes" else "esfera")
         handleAssist(intent)
@@ -235,7 +237,7 @@ class MainActivity : Activity() {
             asking -> "Pensando…"
             talking -> "Hablando"
             st == "apagado" -> "Toca la esfera para hablar"
-            st == "escuchando" -> "Di «oye cacharro»"
+            st == "escuchando" -> "Di «oye ${Cacharro.nombre(this)}»"
             else -> st.replaceFirstChar { it.uppercase() } + "…"
         }
         listenSw.isChecked = st != "apagado" && st != "error"
@@ -256,6 +258,7 @@ class MainActivity : Activity() {
                             Cacharro.setColors(this@MainActivity, c, a); applyColors(c, a)
                         }
                         aplicarImagen(d)
+                        d.optString("nombre").let { if (it.isNotBlank() && it != Cacharro.nombre(this@MainActivity)) { Cacharro.setNombre(this@MainActivity, it); pintaNombre() } }
                         val at = u?.optDouble("at", 0.0) ?: 0.0
                         if (u != null && at != lastAt) {
                             lastAt = at
@@ -265,6 +268,31 @@ class MainActivity : Activity() {
                 } catch (_: Exception) { }
             }
             ui.postDelayed(this, 2000)
+        }
+    }
+
+    private fun pintaNombre() {
+        val n = Cacharro.nombre(this)
+        findViewById<TextView>(R.id.nombre).text = n.uppercase()
+        listenSw.text = "Escucha «oye $n» siempre"
+        findViewById<EditText>(R.id.nombreIn).let { if (!it.hasFocus()) it.setText(n) }
+        render()
+    }
+
+    /** El nombre se guarda en el PC: vale para los dos. */
+    private fun guardarNombre() {
+        val msg = findViewById<TextView>(R.id.nombreMsg)
+        if (Cacharro.server(this).isEmpty()) { msg.text = "Primero conecta con el PC en Ajustes."; return }
+        val n = findViewById<EditText>(R.id.nombreIn).text.toString()
+        msg.text = "Guardando…"
+        thread {
+            val r = try {
+                Cacharro.guardarAjustes(this, JSONObject().put("nombre", n))
+                Cacharro.setNombre(this, Cacharro.estado(this).getString("nombre")); null
+            } catch (e: Exception) { e.message ?: "Error" }
+            runOnUiThread {
+                if (r == null) { findViewById<EditText>(R.id.nombreIn).clearFocus(); pintaNombre(); msg.text = "✅ Ahora di «oye ${Cacharro.nombre(this)}»" } else msg.text = "❌ $r"
+            }
         }
     }
 
@@ -766,7 +794,7 @@ class MainActivity : Activity() {
         thread {
             val reply = Cacharro.ask(this, text)
             asking = false
-            Cacharro.log("🤖 Cacharro: $reply")
+            Cacharro.log("🤖 ${Cacharro.nombre(this)}: $reply")
             runOnUiThread { showExchange(text, reply) }
             if (speak) {
                 talking = true

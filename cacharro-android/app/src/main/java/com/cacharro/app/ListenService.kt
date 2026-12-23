@@ -114,6 +114,10 @@ class ListenService : Service(), RecognitionListener {
     }
 
     private fun startRecognizer() {
+        // el nombre puede haber cambiado en el PC desde la última vez
+        if (Cacharro.server(this).isNotEmpty()) thread {
+            try { Cacharro.estado(this).optString("nombre").takeIf { it.isNotBlank() }?.let { Cacharro.setNombre(this, it) } } catch (_: Exception) { }
+        }
         speech = SpeechService(Recognizer(model, RATE), RATE).also { it.startListening(this) }
         Cacharro.setStatus("escuchando")
         Cacharro.log("🎙️ Escuchando. Di «${Cacharro.wakeWords(this).first()}»")
@@ -153,7 +157,7 @@ class ListenService : Service(), RecognitionListener {
         goForeground("Pensando…")
         thread {
             val reply = Cacharro.ask(this, command)
-            Cacharro.log("🤖 Cacharro: $reply")
+            Cacharro.log("🤖 ${Cacharro.nombre(this)}: $reply")
             say(reply)
         }
     }
@@ -187,7 +191,7 @@ class ListenService : Service(), RecognitionListener {
             PendingIntent.FLAG_IMMUTABLE)
         val n = Notification.Builder(this, CHANNEL)
             .setSmallIcon(R.drawable.ic_mic)
-            .setContentTitle("Cacharro")
+            .setContentTitle(Cacharro.nombre(this))
             .setContentText(text)
             .setOngoing(true)
             .setContentIntent(open)
