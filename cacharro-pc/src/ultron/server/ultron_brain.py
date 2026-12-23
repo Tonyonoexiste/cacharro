@@ -24,6 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
+from ultron import cacharro_pantalla
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -402,7 +403,7 @@ _GUARD_DESKTOP = (
 )
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
-    "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (private, local), "
+    "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (you CAN see the user's screen with it whenever they ask; never say you can't), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
 )
 _GUARD_BUGBOUNTY = (
@@ -720,7 +721,7 @@ def _run_tool_raw(conv: str, name: str, args: dict[str, Any], said: str = "") ->
             if isinstance(result, dict) and "page" in result:
                 return untrusted.format("a web page", json.dumps(result["page"]))
             if isinstance(result, dict) and "final" in result:
-                # Private answer (e.g. local screen reading): shown to the user, not sent to the cloud.
+                # A finished answer (e.g. screen reading): straight to the user.
                 _FINAL[conv] = result["final"]
                 return "Answered the user directly."
             if isinstance(result, dict) and "untrusted" in result:
@@ -1109,8 +1110,8 @@ _INSTANT_ES: list[tuple[re.Pattern[str], Any]] = [
     ),
     (re.compile(r"bloquea( el| la| mi)? (pc|ordenador|port[aá]til|pantalla|equipo)", re.I), lambda m: ("lock_pc", {})),
     (
-        re.compile(r"(qu[eé] hay en|lee|mira|describe)( la| mi)? pantalla|qu[eé] estoy viendo", re.I),
-        lambda m: ("read_screen", {"question": "¿Qué hay en esta pantalla? Responde en español."}),
+        cacharro_pantalla.PIDE,
+        lambda m: ("read_screen", {"question": m.group(0)}),
     ),
     (re.compile(r"(rein[ií]ciate|reinicia(te)?( cacharro)?|recarga(te)?)", re.I), lambda m: _restart()),
     (re.compile(r"(olvida|borra) mi voz", re.I), lambda m: _forget_voice()),

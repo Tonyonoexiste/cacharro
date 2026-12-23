@@ -8,7 +8,8 @@ Safety (OWASP LLM01/LLM06, memory poisoning):
 - Tools that store or read something personal (remember, reminders, clipboard,
   screen) only run when the user's own words ask for it (`said`), so text
   injected through a web page, email or calendar invite can't trigger them.
-- Screen reading uses the LOCAL vision model only: screenshots never leave the PC.
+- Screen reading sends one capture to Gemini (the user's choice), only when their own
+  words ask about the screen; it is never saved.
 - Files: only the user's own folders are searched, secret-looking files are
   never listed, only files from the last search can be opened, and opening a
   program/script or moving a file needs a yes.
@@ -153,7 +154,7 @@ TOOLS = [
     ),
     _fn(
         "read_screen",
-        "Look at the user's screen (local vision model, private) and answer a question about it.",
+        "See the user's screen (takes a capture now) and answer their question about it: what's on it, an error, a text to read, explain, translate or summarise. Only when they ask about their screen.",
         {"question": _S},
     ),
     _fn(
@@ -482,37 +483,9 @@ def calendar_events(day: str | None = "today", days: int = 1) -> list[dict[str, 
 
 
 def read_screen(question: str) -> str:
-    from PIL import ImageGrab
+    from ultron.cacharro_pantalla import mirar
 
-    img = ImageGrab.grab()
-    # ponytail: 896 px reads ~5 s warm on a GTX 1650 (1280 px: ~9 s); first use adds model load time.
-    img.thumbnail((896, 896))
-    buf = io.BytesIO()
-    img.convert("RGB").save(buf, "JPEG", quality=70)
-    r = httpx.post(
-        f"{LOCAL_URL}/api/chat",
-        timeout=180,
-        json={
-            "model": VISION_MODEL,
-            "stream": False,
-            "think": False,
-            "keep_alive": VISION_KEEP,
-            "options": {
-                "num_ctx": 8192,
-                "num_gpu": int(os.environ.get("ULTRON_NUM_GPU", "999")),
-            },
-            "messages": [
-                {
-                    "role": "user",
-                    "content": (question or "Describe what is on this screen.")
-                    + " Answer briefly in plain English.",
-                    "images": [base64.b64encode(buf.getvalue()).decode()],
-                }
-            ],
-        },
-    )
-    r.raise_for_status()
-    return (r.json().get("message", {}).get("content") or "").strip()
+    return mirar(question)
 
 
 # -- media / input -------------------------------------------------------------------
@@ -930,10 +903,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             r"pantalla|ventana|mira esto|estoy viendo|qu[eé] (es|hay|pone) (esto|aqu[ií]|ah[ií]))\b",
         ):
             return "Only look at the screen when the user asks about their screen."
-        # The local model's answer goes straight to the user; the cloud model never sees it.
         return {
-            "final": read_screen(str(args.get("question", "")))
-            or "I couldn't make out the screen."
+            # the user's own words, not the model's summary of them
+            "final": read_screen(said or str(args.get("question", "")))
         }
 
     if name == "media_control":
