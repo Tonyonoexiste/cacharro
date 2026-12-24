@@ -133,6 +133,18 @@ Al abrir un juego, Cacharro suelta la tarjeta gráfica (unos 0,9 GB), cierra las
 
 Las listas se guardan en este PC y se ven también en la pestaña **Listas** del móvil.
 
+## Luces Legrand
+
+Las luces conectadas de Legrand («with Netatmo», las que salen en la app Home + Control) se
+manejan por voz, desde la pestaña **Luces**, en las rutinas y con horarios (a una hora, al
+anochecer o al amanecer; el PC tiene que estar encendido).
+
+Conectarlas, una sola vez: crear una app gratis en <https://dev.netatmo.com/apps/createanapp> con
+la misma cuenta de Home + Control, poner `http://localhost:8767/` en «redirect URI», copiar el
+client ID y el client secret en la pestaña Luces y pulsar **Conectar**. El permiso se acepta en
+Chrome y se guarda solo en este PC (`cuentas-luces.json`). Cacharro solo toca luces: ni enchufes,
+ni persianas, ni calefacción. Código: `server/cacharro_luces.py`.
+
 ## Ajustes
 
 Todo está en `%USERPROFILE%\.openjarvis\cloud-keys.env` (nunca se sube a GitHub):

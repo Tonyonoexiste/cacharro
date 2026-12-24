@@ -405,6 +405,7 @@ _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (you CAN see the user's screen with it whenever they ask; never say you can't), "
     "play_music (a song by name), add_to_list / read_list / remove_from_list (shopping list and notes), save_routine, game_mode, "
+    "the user's home lights (set_lights, list_lights, schedule_lights for a time, sunset or 'en 10 minutos'), "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
 )
 _GUARD_BUGBOUNTY = (
@@ -472,6 +473,7 @@ def _modules() -> tuple[Any, ...]:
         assistant_tools,
         browser_control,
         cacharro_extras,
+        cacharro_luces,
         pc_control,
         self_dev,
         sentinel_mode,
@@ -482,6 +484,7 @@ def _modules() -> tuple[Any, ...]:
         browser_control,
         assistant_tools,
         cacharro_extras,
+        cacharro_luces,
         sentinel_mode,
         self_dev,
     ]
@@ -1403,9 +1406,9 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 def _instant(conv: str, said: str) -> str | None:
     text = _FILLER.sub("", cacharro_nombre.quitar(said.strip()))
-    from ultron.server import cacharro_extras
+    from ultron.server import cacharro_extras, cacharro_luces
 
-    for pat, act in [*cacharro_extras.INSTANT, *_INSTANT]:
+    for pat, act in [*cacharro_extras.INSTANT, *cacharro_luces.INSTANT, *_INSTANT]:
         m = pat.fullmatch(text)
         if not m:
             continue
@@ -1468,7 +1471,7 @@ def _haz_rutina(conv: str, r: dict[str, Any]) -> str:
 
 # What a routine doesn't repeat out loud: "done" for each step.
 _SIN_CONTAR = re.compile(
-    r"\s*(hecho|listo|done|volumen al?|volumen (subido|bajado)|brillo al|abierto|abro|opened|pc bloqueado|parada|no hay nada sonando|.{0,40}already open)\b.{0,60}$",
+    r"\s*(hecho|listo|done|volumen al?|volumen (subido|bajado)|brillo al|enciendo|apago|pongo|abierto|abro|opened|pc bloqueado|parada|no hay nada sonando|.{0,40}already open)\b.{0,60}$",
     re.I | re.S,
 )
 

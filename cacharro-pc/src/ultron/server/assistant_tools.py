@@ -417,6 +417,9 @@ def _warm_vision() -> None:
 
 def start() -> None:
     threading.Thread(target=_scheduler, name="ultron-scheduler", daemon=True).start()
+    from ultron.server import cacharro_luces
+
+    cacharro_luces.start()
     threading.Thread(
         target=_warm_vision, name="ultron-warm-vision", daemon=True
     ).start()

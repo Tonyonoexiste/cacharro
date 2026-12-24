@@ -40,6 +40,11 @@
   .lista input { width: auto; }
   .lista .hecho label { text-decoration: line-through; opacity: .55; }
   #rutf { margin-top: 14px; }
+  .luz input[type=range] { width: 130px; } .luz .btn { min-width: 104px; }
+  .luz.on .btn { background: var(--c); color: #001014; border-color: var(--c); font-weight: 600; }
+  .luz small { color: var(--dim); }
+  #dias label { display: inline-flex; gap: 5px; align-items: center; margin: 0 12px 6px 0; cursor: pointer; } #dias input { width: auto; }
+  #pasosl { padding-left: 20px; line-height: 1.75; } #pasosl a { color: var(--c); }
   textarea { width: 100%; font: inherit; resize: vertical; }
 
   /* ---- esfera ---- */
@@ -138,6 +143,7 @@
   <button data-tab="esfera" class="on"><span>◉</span>Esfera</button>
   <button data-tab="chat"><span>💬</span>Chat</button>
   <button data-tab="listas"><span>📝</span>Listas</button>
+  <button data-tab="luces"><span>💡</span>Luces</button>
   <button data-tab="color"><span>🎨</span>Personalización</button>
   <button data-tab="ajustes"><span>⚙️</span>Ajustes</button>
   <button data-tab="movil"><span>📱</span>Móvil</button>
@@ -246,6 +252,47 @@
       <p class="hint">Escribe cada cosa como se la dirías. Apagar el ordenador siempre te lo pregunta antes.</p>
     </div>
     <p class="hint err" id="listamsg" role="status"></p>
+  </div></section>
+
+  <section class="tab" id="t-luces"><div class="page">
+    <h1>Luces</h1>
+    <div class="card" id="lucescard" hidden>
+      <h2>Tus luces</h2>
+      <div class="lista" id="luces"></div>
+      <p class="hint">Por voz: «<span class="nom">Cacharro</span>, apaga la luz del salón», «enciende todas las luces», «pon la luz al 30 %», «¿qué luces hay encendidas?». También valen en las rutinas.</p>
+    </div>
+    <div class="card" id="horascard" hidden>
+      <h2>Encender y apagar solas</h2>
+      <div class="lista" id="horas"></div>
+      <form id="horaf">
+        <label for="hdonde">Qué luz</label><select id="hdonde"></select>
+        <div class="row" style="align-items:flex-end;flex-wrap:wrap">
+          <div><label for="hque">Qué hace</label><select id="hque"><option value="1">Encender</option><option value="0">Apagar</option></select></div>
+          <div><label for="hcuando">Cuándo</label><select id="hcuando"><option value="hora">A una hora</option><option value="anochecer">Al anochecer</option><option value="amanecer">Al amanecer</option></select></div>
+          <div id="hhorabox"><label for="hhora">Hora</label><input type="time" id="hhora" value="21:00" style="padding:8px 12px;background:#060a0e;border:1px solid var(--line);border-radius:9px;color:inherit;font:inherit"></div>
+        </div>
+        <label>Días</label><div id="dias"></div>
+        <div class="row"><button class="btn p">Añadir</button></div>
+      </form>
+      <p class="hint">Funciona mientras este ordenador esté encendido con <span class="nom">Cacharro</span> abierto. Por voz: «apaga la luz del salón en 10 minutos».</p>
+    </div>
+    <div class="card">
+      <h2>Conectar con Legrand</h2>
+      <p class="hint" id="luzestado" role="status"></p>
+      <details id="luzpasos"><summary class="hint" style="cursor:pointer">Pasos para conectarlas (una sola vez)</summary>
+        <ol class="hint" id="pasosl">
+          <li>Entra en <a href="https://dev.netatmo.com/apps/createanapp" target="_blank">dev.netatmo.com</a> con la misma cuenta que usas en Home + Control.</li>
+          <li>Crea una app: de nombre <code>Cacharro</code>, y rellena la descripción y tus datos.</li>
+          <li>En «redirect URI» pon <code id="luzuri"></code> y guarda.</li>
+          <li>Copia aquí el «client ID» y el «client secret» que te da.</li>
+        </ol>
+        <label for="lid">Client ID</label><input type="text" id="lid" autocomplete="off" spellcheck="false">
+        <label for="lsec">Client secret</label><input type="password" id="lsec" autocomplete="off">
+      </details>
+      <div class="row" style="margin-top:12px"><button class="btn p" id="luzcon" type="button">Conectar</button><button class="btn" id="luzfuera" type="button" hidden>Desconectar</button></div>
+      <p class="hint">Se abre Chrome y aceptas tú el permiso. Tu contraseña nunca pasa por Cacharro, y solo toca las luces: ni enchufes, ni persianas, ni calefacción.</p>
+    </div>
+    <p class="hint err" id="luzmsg" role="alert"></p>
   </div></section>
 
   <section class="tab" id="t-ajustes"><div class="page">
@@ -557,6 +604,7 @@ function tab(name) {
   if (name === "chat") loadChat();
   if (name === "ajustes" || name === "movil") loadAjustes();
   if (name === "listas") cargaListas();
+  if (name === "luces") cargaLuces();
   if (name === "color") api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
   if (name === "color") { mini.state = "speaking"; api("/api/cacharro/imagenes").then(pintaImagenes).catch(() => {}); }
 }
@@ -651,6 +699,62 @@ $("#rdeja").onclick = () => { EDITA = ""; $("#rutf").reset(); $("#rdeja").hidden
 $("#rutf").onsubmit = async (e) => {
   e.preventDefault();
   if (await cambia("rutinas", { accion: "guardar", frase: $("#rfrase").value, antes: EDITA, pasos: $("#rpasos").value.split("\n").map((p) => p.trim()).filter(Boolean).slice(0, 10) })) $("#rdeja").onclick();
+};
+
+// luces
+const DIAS = ["L", "M", "X", "J", "V", "S", "D"];
+$("#dias").append(...DIAS.map((n, i) => { const l = document.createElement("label"), c = document.createElement("input"); c.type = "checkbox"; c.checked = true; c.value = i; l.append(c, n); return l; }));
+$("#hcuando").onchange = () => $("#hhorabox").hidden = $("#hcuando").value !== "hora";
+let luzTimer = null;
+const pideLuz = (datos) => api("/api/cacharro/luces", { method: "POST", body: JSON.stringify(datos) });
+function pintaLuces(d) {
+  const c = d.conexion || {};
+  $("#lucescard").hidden = $("#horascard").hidden = !d.conectado;
+  $("#luzfuera").hidden = !d.conectado; $("#luzcon").textContent = d.conectado ? "Volver a conectar" : "Conectar";
+  $("#luzuri").textContent = d.vuelta; $("#lid").placeholder = $("#lsec").placeholder = d.ids ? "(guardado)" : "";
+  const e = $("#luzestado"); e.className = "hint";
+  if (c.estado === "esperando") { e.textContent = "Se ha abierto Legrand en Chrome: entra y acepta. Si no se abre, "; e.append(Object.assign(document.createElement("a"), { href: c.url, target: "_blank", textContent: "pulsa aquí" }), "."); }
+  else if (c.estado === "error") { e.textContent = "✗ " + c.mensaje; e.classList.add("err"); }
+  else if (d.error) { e.textContent = "✗ " + d.error; e.classList.add("err"); }
+  else if (d.conectado) { e.textContent = "✓ Conectado"; e.classList.add("ok"); }
+  else e.textContent = "Todavía no están conectadas.";
+  const nada = (t) => [Object.assign(document.createElement("p"), { className: "hint", textContent: t })];
+  $("#luces").replaceChildren(...(d.luces.length ? d.luces.map((l) => {
+    const f = document.createElement("div"), n = document.createElement("span"), b = document.createElement("button");
+    f.className = "luz" + (l.on ? " on" : ""); n.textContent = l.nombre + " ";
+    n.append(Object.assign(document.createElement("small"), { textContent: l.sala + (l.responde ? "" : " · no responde") }));
+    const manda = async (datos) => { b.disabled = true; $("#luzmsg").textContent = ""; try { await pideLuz({ accion: "poner", id: l.id, ...datos }); l.on = datos.on; f.classList.toggle("on", l.on); pinta(); } catch (x) { $("#luzmsg").textContent = "✗ " + x.message; } b.disabled = false; };
+    const pinta = () => { b.textContent = l.on ? "Encendida" : "Apagada"; b.setAttribute("aria-pressed", l.on); };
+    b.className = "btn"; b.type = "button"; b.setAttribute("aria-label", l.nombre + " " + l.sala); pinta(); b.onclick = () => manda({ on: !l.on });
+    f.append(n);
+    if (l.regula) { const r = document.createElement("input"); r.type = "range"; r.min = 1; r.max = 100; r.value = l.brillo || 1; r.setAttribute("aria-label", "Intensidad de " + l.nombre); r.onchange = () => manda({ on: true, brillo: +r.value }); f.append(r); }
+    f.append(b); return f;
+  }) : nada(d.error ? "No se pueden ver ahora." : "No veo ninguna luz en tu casa de Home + Control.")));
+  const sel = $("#hdonde").value, salas = [...new Set(d.luces.map((l) => l.sala).filter(Boolean))];
+  const op = (v, t) => Object.assign(document.createElement("option"), { value: v, textContent: t });
+  $("#hdonde").replaceChildren(op("todas las luces", "Todas las luces"), ...salas.map((s) => op(s, s + " (toda la habitación)")), ...d.luces.filter((l) => !salas.includes(l.nombre) && d.luces.filter((o) => o.nombre === l.nombre).length === 1).map((l) => op(l.nombre, l.nombre)));
+  if (sel) $("#hdonde").value = sel; if (!$("#hdonde").value) $("#hdonde").selectedIndex = 0;
+  $("#horas").replaceChildren(...(d.horarios.length ? d.horarios.map((h) => fila(h.texto[0].toUpperCase() + h.texto.slice(1), async () => { try { pintaLuces(await pideLuz({ accion: "borrar_horario", id: h.id })); } catch (x) { $("#luzmsg").textContent = "✗ " + x.message; } })) : nada("Todavía no hay ningún horario.")));
+  clearTimeout(luzTimer);
+  if ($("#t-luces").classList.contains("on")) luzTimer = setTimeout(cargaLuces, c.estado === "esperando" ? 2000 : 60000);
+  return c.estado;
+}
+async function cargaLuces() {
+  try { const d = await api("/api/cacharro/luces"); if (document.activeElement?.closest?.("#luces") && !d.conexion.estado) { clearTimeout(luzTimer); luzTimer = setTimeout(cargaLuces, 15000); return; } pintaLuces(d); if (!d.conectado && !d.ids) $("#luzpasos").open = true; }
+  catch (e) { $("#luzmsg").textContent = "✗ " + e.message; }
+}
+$("#luzcon").onclick = async () => {
+  $("#luzmsg").textContent = "";
+  try { pintaLuces(await pideLuz({ accion: "conectar", client_id: $("#lid").value, client_secret: $("#lsec").value })); $("#lid").value = $("#lsec").value = ""; $("#luzpasos").open = false; }
+  catch (e) { $("#luzmsg").textContent = "✗ " + e.message; $("#luzpasos").open = true; }
+};
+$("#luzfuera").onclick = async () => { if (confirm("¿Desconectar las luces de Cacharro?")) try { pintaLuces(await pideLuz({ accion: "desconectar" })); } catch (e) { $("#luzmsg").textContent = "✗ " + e.message; } };
+$("#horaf").onsubmit = async (e) => {
+  e.preventDefault(); $("#luzmsg").textContent = "";
+  const dias = [...document.querySelectorAll("#dias input:checked")].map((c) => +c.value);
+  if (!dias.length) { $("#luzmsg").textContent = "✗ Elige al menos un día."; return; }
+  try { pintaLuces(await pideLuz({ accion: "horario", donde: $("#hdonde").value, on: $("#hque").value === "1", hora: $("#hcuando").value === "hora" ? $("#hhora").value : $("#hcuando").value, dias })); }
+  catch (x) { $("#luzmsg").textContent = "✗ " + x.message; }
 };
 
 // chat
@@ -926,6 +1030,7 @@ function pintaIds(g, m) {
 }
 let loginTimer = null;
 function loginPinta(o) {
+  if (o.tipo === "legrand") return;
   const el = $("#login-msg"); const quien = o.tipo === "google" ? "Google" : "Microsoft";
   if (o.estado === "esperando") el.innerHTML = `Se ha abierto ${quien} en Chrome: entra en tu cuenta y acepta. Si no se abre, <a href="${esc(o.url)}" target="_blank">pulsa aquí</a>.`;
   else if (o.estado === "hecho") el.innerHTML = "<span class='ok'>✓ Conectada " + esc(o.cuenta) + " (correo y calendario)</span>";

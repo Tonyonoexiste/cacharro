@@ -9,6 +9,8 @@ POST /api/cacharro/juego {"on"}  game mode on or off (…/juego/estado: the desk
 GET  /api/cacharro/listas      the shopping list, the notes and the routines
 POST /api/cacharro/listas {"accion": "anadir"|"marcar"|"quitar"|"limpiar", …}
 POST /api/cacharro/rutinas {"accion": "guardar"|"borrar", "frase", "pasos"}
+GET  /api/cacharro/luces       the Legrand lights, their timetable and the sign-in state
+POST /api/cacharro/luces {"accion": "conectar"|"desconectar"|"poner"|"horario"|"borrar_horario", …}
 POST /api/cacharro/callar      stop talking on the PC (GET: when it was last asked)
 POST /api/cacharro/voces {"nombre","datos": base64}  add an audio of the user's as a voice
 POST /api/cacharro/voces/borrar {"voz"}
@@ -526,6 +528,78 @@ def cambiar_rutina(req: _Rutina, request: Request) -> dict[str, Any]:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     return listas(request)
+
+
+# -- the Legrand lights ---------------------------------------------------------------------------
+
+
+class _Luces(BaseModel):
+    accion: str = Field(pattern="^(conectar|desconectar|poner|horario|borrar_horario)$")
+    client_id: str = Field("", max_length=100)
+    client_secret: str = Field("", max_length=100)
+    id: str = Field("", max_length=60)  # a light or a timetable entry
+    donde: str = Field("", max_length=80)
+    on: bool = True
+    brillo: int | None = Field(None, ge=1, le=100)
+    hora: str = Field("", max_length=20)
+    dias: list[int] = Field([], max_length=7)
+
+
+@router.get("/api/cacharro/luces")
+def ver_luces(request: Request) -> dict[str, Any]:
+    _guard(request)
+    from ultron.server import cacharro_luces as luces
+    from ultron.server import inicio_sesion
+
+    pend = inicio_sesion.estado()
+    d: dict[str, Any] = {
+        "ids": bool(_value("LEGRAND_CLIENT_ID") and _value("LEGRAND_CLIENT_SECRET")),
+        "conectado": luces.conectado(), "luces": [], "error": "",
+        "horarios": [{"id": h["id"], "texto": luces.cuenta(h)} for h in luces.horarios()],
+        "conexion": pend if pend.get("tipo") == "legrand" else {},
+        "vuelta": f"http://localhost:{inicio_sesion.LEGRAND_PORT}/",
+    }
+    if d["conectado"]:
+        try:
+            d["luces"] = [{k: x[k] for k in ("id", "nombre", "sala", "on", "brillo", "regula", "responde")} for x in luces.estado()]
+        except luces.ErrorLuces as exc:
+            d["error"] = str(exc)
+    return d
+
+
+@router.post("/api/cacharro/luces")
+def cambiar_luces(req: _Luces, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    from ultron.server import cacharro_luces as luces
+    from ultron.server import inicio_sesion
+
+    try:
+        if req.accion == "conectar":
+            if not _is_local(request):
+                raise HTTPException(403, "Las luces se conectan desde el propio ordenador.")
+            nuevas = {"LEGRAND_CLIENT_ID": req.client_id.strip(), "LEGRAND_CLIENT_SECRET": req.client_secret.strip()}
+            nuevas = {k: v for k, v in nuevas.items() if v}
+            if any(not re.fullmatch(r"[\w-]{10,100}", v) for v in nuevas.values()):
+                raise HTTPException(400, "Esa clave no parece correcta. Cópiala entera de la página de Netatmo.")
+            if nuevas:
+                _write_keys(nuevas)
+            inicio_sesion.legrand()
+        elif req.accion == "desconectar":
+            luces.desconectar()
+        elif req.accion == "poner":
+            una = [x for x in luces.estado() if x["id"] == req.id]
+            if not una:
+                raise HTTPException(404, "Esa luz ya no está.")
+            luces.pon(una, req.on, req.brillo)
+        elif req.accion == "horario":
+            luces.nuevo_horario(req.donde, req.on, req.hora, req.dias, req.brillo)
+        else:
+            luces.borra_horario(req.id)
+    except (luces.ErrorLuces, RuntimeError) as exc:
+        raise HTTPException(400, str(exc)) from None
+    except OSError:
+        raise HTTPException(400, "No puedo abrir la conexión: otro programa usa el puerto 8767.") from None
+    return ver_luces(request) if req.accion != "poner" else {"ok": True}
 
 
 # -- the user's picture instead of the sphere ---------------------------------------------------

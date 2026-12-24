@@ -3,6 +3,7 @@
 One sign-in connects both the mail and the calendar of that account:
   google()    -> Gmail (IMAP/SMTP with OAuth) + Google Calendar
   microsoft() -> Outlook/Hotmail mail + Outlook calendar (Microsoft Graph)
+  legrand()   -> the Legrand lights (Netatmo Connect), kept by cacharro_luces.py
 
 The browser comes back to a one-off port on 127.0.0.1 (OAuth "loopback" + PKCE), so no
 password ever passes through Cacharro; only the refresh token is kept, on this PC, in
@@ -46,6 +47,8 @@ MS_SCOPE = (
 )
 
 _PENDIENTE: dict[str, Any] = {}
+LEGRAND_PORT = 8767  # Netatmo wants the exact address in the app's settings: http://localhost:8767/
+_SERVIDOR: dict[str, Any] = {}  # the one waiting on that port
 
 
 def estado() -> dict[str, Any]:
@@ -93,6 +96,14 @@ def abrir(url: str) -> None:
         webbrowser.open(url)
 
 
+class _Servidor(HTTPServer):
+    allow_reuse_address = os.name != "nt"  # on Windows that would share the port with whoever has it
+
+    def fuera(self) -> None:
+        self.shutdown()
+        self.server_close()
+
+
 def _pagina(ok: bool, texto: str) -> bytes:
     color = "#1eff8c" if ok else "#ff5a4f"
     return (
@@ -110,14 +121,19 @@ def _vuelta(
     redirect_host: str,
     canjear: Callable[[str, str, str], dict[str, Any]],
     guardar: Callable[[dict[str, Any]], str],
+    port: int = 0,
+    listo: str = "Listo: Cacharro ya tiene el correo y el calendario de {}.",
 ) -> dict[str, Any]:
     """The loopback dance: local port, browser, code -> tokens -> saved account."""
     verifier = secrets.token_urlsafe(48)
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).rstrip(b"=").decode()
     state = secrets.token_urlsafe(16)
-    with socket.socket() as s:
-        s.bind(("127.0.0.1", 0))
-        port = s.getsockname()[1]
+    if port and (viejo := _SERVIDOR.pop("legrand", None)):  # asked again: the old one goes
+        viejo.fuera()
+    if not port:
+        with socket.socket() as s:
+            s.bind(("127.0.0.1", 0))
+            port = s.getsockname()[1]
     redirect = f"http://{redirect_host}:{port}/"
     url = auth_url + "?" + urllib.parse.urlencode(
         {
@@ -155,10 +171,7 @@ def _vuelta(
                     cuenta = guardar(canjear(q["code"][0], verifier, redirect))
                     _PENDIENTE.update(estado="hecho", cuenta=cuenta)
                     ok = True
-                    texto = (
-                        f"Listo: Cacharro ya tiene el correo y el calendario de {html.escape(cuenta)}. "
-                        "Puedes cerrar esta pestaña."
-                    )
+                    texto = listo.format(html.escape(cuenta)) + " Puedes cerrar esta pestaña."
                 except Exception as exc:
                     logger.warning("%s sign-in failed: %s", tipo, exc)
                     _PENDIENTE.update(estado="error", mensaje=str(exc)[:200])
@@ -168,16 +181,18 @@ def _vuelta(
             self.end_headers()
             self.wfile.write(_pagina(ok, texto))
             if fin:
-                threading.Thread(target=srv.shutdown, daemon=True).start()
+                threading.Thread(target=srv.fuera, daemon=True).start()
 
-    srv = HTTPServer(("127.0.0.1", port), Vuelta)
+    srv = _Servidor(("127.0.0.1", port), Vuelta)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
+    if tipo == "legrand":
+        _SERVIDOR["legrand"] = srv
 
     def caducar() -> None:
         time.sleep(600)
         if _PENDIENTE.get("estado") == "esperando" and _PENDIENTE.get("url") == url:
             _PENDIENTE.update(estado="error", mensaje="Ha pasado demasiado tiempo; vuelve a intentarlo")
-        srv.shutdown()
+        srv.fuera()
 
     threading.Thread(target=caducar, daemon=True).start()
     abrir(url)
@@ -268,6 +283,43 @@ def microsoft() -> dict[str, Any]:
         "localhost",
         canjear,
         guardar,
+    )
+
+
+def legrand() -> dict[str, Any]:
+    from ultron.server import cacharro_luces as luces
+
+    cid, sec = luces.ids()
+
+    def canjear(code: str, verifier: str, redirect: str) -> dict[str, Any]:
+        return httpx.post(
+            f"{luces.API}/oauth2/token",
+            data={
+                "client_id": cid,
+                "client_secret": sec,
+                "code": code,
+                "grant_type": "authorization_code",
+                "redirect_uri": redirect,
+                "scope": luces.SCOPE,
+            },
+            timeout=20,
+        ).json()
+
+    def guardar(d: dict[str, Any]) -> str:
+        luces.guardar_tokens(d)
+        n = len(luces.luces(nuevas=True))
+        logger.info("Legrand connected: %d lights", n)
+        return f"{n} luz" if n == 1 else f"{n} luces"
+
+    return _vuelta(
+        "legrand",
+        f"{luces.API}/oauth2/authorize",
+        {"client_id": cid, "scope": luces.SCOPE},
+        "localhost",
+        canjear,
+        guardar,
+        LEGRAND_PORT,
+        "Listo: Cacharro ya ve {}.",
     )
 
 
