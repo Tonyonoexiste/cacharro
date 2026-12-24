@@ -14,7 +14,7 @@ DEFECTO = "Cacharro"
 _SALUDO = "oje|oi|j|jei|hey|hei|hi|he|ey|eh|ei|ay|y|oye|hoy|oiga|hola|okay|ok|vale"
 # How Whisper writes "cacharro" (add more here if it misses you).
 _CACHARRO = (
-    r"(cacharro|cacharros|cacharo|cacharrito|kacharro|catcharro|gacharro|cachorro|cacharra|ca charro"
+    r"(cacharro|cacharros|chacarro|chacarros|cacharr[uú]|cacharr[oó]n|cacharrillo|cacharo|cacharrito|kacharro|catcharro|gacharro|cachorro|cacharra|ca charro"
     r"|caja rro|casarro|cajarro|kasarro|cachaarro|ultron)"
 )
 _PREFIJO = re.compile(rf"^\W*({_SALUDO}|hoy he)?\W*{_CACHARRO}\b\W*", re.I)
@@ -30,6 +30,12 @@ CAMBIAR = re.compile(
     r"(?:,? (?:a partir de ahora|desde ahora))?[.!]?",
     re.I,
 )
+
+# "Cacharro" and "Chacarro" get mixed up all the time, saying them and hearing them: being
+# called either of them, it answers to both (and to "Cacharrú", "Caciaro", "Che carro"…).
+_FAMILIA = ("kaxaro", "xakaro")
+# what one says before the name to call somebody
+_ANTES = re.compile(r"^\W*(?:(?:a ver|bueno|pues|venga|mira|perdona|quiz[aá]s es)\W+)+", re.I)
 
 _cache: tuple[float, str] = (-1.0, DEFECTO)
 
@@ -87,6 +93,36 @@ def _cerca(a: str, b: str) -> bool:
     return a[i + (len(a) >= len(b)) :] == b[i + (len(b) >= len(a)) :]
 
 
+def _letras(a: str, b: str) -> int:
+    """How many letters have to change to get from one to the other."""
+    fila = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        antes, fila[0] = fila[0], i
+        for j, y in enumerate(b, 1):
+            antes, fila[j] = fila[j], min(fila[j] + 1, fila[j - 1] + 1, antes + (x != y))
+    return fila[-1]
+
+
+def _familia(toks: list[re.Match[str]], i: int) -> int | None:
+    """Where the call ends if a word (or two: "Che carro") at i sounds nearly like Cacharro."""
+    for k in (1, 2):
+        if i + k <= len(toks):
+            s = _suena("".join(t.group() for t in toks[i : i + k]))
+            for clave in _FAMILIA:
+                d = _letras(s, clave)
+                if s[:1] == clave[0] and (d <= 1 or (d == 2 and len(s) > len(clave))):
+                    return toks[i + k - 1].end()
+    # "Oye Chacarro" and "Ey Chacarro" run together: "Hoy echa carro", "Eicha carro"
+    for k in range(1, 5) if i == 0 else ():
+        if k <= len(toks):
+            s = _suena("".join(t.group() for t in toks[:k]))
+            if "x" in s and s.endswith("aro") and any(
+                _letras(s, saludo + clave) <= margen for saludo, margen in (("oye", 2), ("ey", 1)) for clave in _FAMILIA
+            ):
+                return toks[k - 1].end()
+    return None
+
+
 def _en(toks: list[re.Match[str]], i: int, clave: str, n: int) -> int | None:
     """Where the name ends if it starts at word i ("Al Bert" counts too)."""
     for k in range(1, n + 2):
@@ -100,10 +136,20 @@ def _en(toks: list[re.Match[str]], i: int, clave: str, n: int) -> int | None:
 def llamada(texto: str) -> int | None:
     """Where the order starts, if the text begins by calling it: "Oye Albert, …"."""
     n = nombre()
-    if n == DEFECTO:
-        m = _PREFIJO.match(texto)
-        return m.end() if m else None
+    if m := _ANTES.match(texto):  # "A ver, Cacharro…"
+        fin = llamada(texto[m.end() :])
+        if fin is not None:
+            return m.end() + fin
     toks, clave = list(re.finditer(r"\w+", texto)), _suena(n)
+    if clave in _FAMILIA:
+        if m := _PREFIJO.match(texto):
+            return m.end()
+        for i in (0, 1):
+            if i == 0 or (toks and re.fullmatch(_SALUDO, toks[0].group(), re.I)):
+                fin = _familia(toks, i)
+                if fin is not None:
+                    return fin + len(re.match(r"\W*", texto[fin:]).group())
+        return None
     for i in (0, 1, 2):  # "Oye Albert"; the small CPU model also writes "Hoy el Albert"
         if i == 1 and not (toks and re.fullmatch(_SALUDO, toks[0].group(), re.I)):
             break
@@ -123,8 +169,10 @@ def quitar(texto: str) -> str:
 
 def presente(texto: str) -> bool:
     n = nombre()
+    if _suena(n) in _FAMILIA and _DENTRO.search(texto):
+        return True
     if n == DEFECTO:
-        return bool(_DENTRO.search(texto))
+        return False
     toks, clave = list(re.finditer(r"\w+", texto)), _suena(n)
     return any(_en(toks[i:], 0, clave, len(n.split())) is not None for i in range(len(toks)))
 

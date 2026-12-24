@@ -699,6 +699,19 @@ _LEARN = re.compile(
 )
 
 
+def espera_respuesta(dicho: str, jugando: bool = False) -> bool:
+    """Does what it said need an answer? Only then it listens without its name for a moment.
+    Not a courtesy ("¿necesitas algo más?"); while playing, only a yes or no to do something,
+    because whoever is talking is probably talking to their friends."""
+    dicho = dicho.strip()
+    if re.search(r"di s[ií] o cancela\W*$", dicho, re.I):
+        return True
+    ultima = re.split(r"(?<=[.!?…])\s+", dicho)[-1]
+    return dicho.endswith("?") and not jugando and not re.search(
+        r"algo m[aá]s|otra cosa|(te|le) (puedo )?(ayud|echo una mano)|puedo (ayudar|hacer)|en qu[eé]|y t[uú]\b|necesitas|qu[eé] tal", ultima, re.I
+    )
+
+
 class Ears:
     def __init__(self, app: UltronApp):
         self.app = app
@@ -707,14 +720,16 @@ class Ears:
     def _models(self, juego: bool = False):
         from faster_whisper import WhisperModel
 
-        if juego:  # Cacharro: nothing on the graphics card while playing, and only 4 processor threads
+        if juego:  # Cacharro: nothing on the graphics card while playing, and only while somebody talks
             self.gpu = False
-            stt = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=4)
+            wake = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=4)
+            # base got half of the orders wrong with a real microphone; small takes ~1 s and doesn't
+            stt = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=8)
             log.info("Game mode: speech recognition on the CPU")
-            return stt, stt
+            return wake, stt
 
-        # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
-        # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
+        # No ready-made offline "Cacharro" detector exists, so Whisper checks the first moment
+        # of every burst of speech, then hears the rest.
         # Cacharro: modelos multilingües (los ".en" solo entienden inglés).
         self.gpu = False
         # Cacharro: with an NVIDIA card, large-v3-turbo on the GPU (~0.6 s, far fewer
@@ -743,23 +758,20 @@ class Ears:
                     return None, stt  # the big model also checks for the name: no tiny one
             except Exception:
                 log.warning("GPU speech recognition unavailable; using the CPU", exc_info=True)
-        wake = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=2)
         stt = WhisperModel(
             os.environ.get("ULTRON_DESKTOP_STT", "base"),
             device="cpu",
             compute_type="int8",
         )
-        return wake, stt
+        return stt, stt
 
     @staticmethod
-    def burst_text(wake, audio: np.ndarray, hint: bool = True) -> str:
+    def burst_text(wake, audio: np.ndarray) -> str:
         segs, _ = wake.transcribe(
             audio,
             language=LANG,
             beam_size=1,
-            # the tiny CPU model needs the nudge to spell it; the big GPU model hears
-            # "Cacharro" fine without it, and with it wrote "Cacharro" for other words
-            hotwords=cacharro_nombre.nombre() if hint else None,
+            # never its name as a hint (hotwords): with it, any noise came out as "Cacharro"
             without_timestamps=True,
         )
         heard = " ".join(seg.text for seg in segs)
@@ -822,7 +834,7 @@ class Ears:
         # The 0.4 s before the trigger: the soft start of "Ul-tron" is under the
         # loudness bar, and Whisper hears nothing without it.
         pre: collections.deque = collections.deque(maxlen=5)
-        burst_end = 0.0  # Cacharro: when the last burst of speech ended
+        cortada, calladas = False, 99  # Cacharro: the last burst was cut mid-sentence; quiet chunks since
         while not self.restart.is_set():
             chunk = stream.read(CHUNK)[0][:, 0]
             if not s["listening"] or self.app.hud_listening:
@@ -837,15 +849,16 @@ class Ears:
             # While Ultron talks (and for the room's echo just after) its own voice reaches the
             # mic, so only a much louder voice counts.
             echoing = mouth.speaking or time.time() - mouth.last_spoke < 0.6
-            loud = level > max(noise * (6 if echoing else 3), 500)
+            loud = level > max(noise * (6 if echoing else 3), 500 if echoing else 320)
             if follow and loud:
                 self.app.set_state("hearing")
                 self._hear(stream, stt, [*pre, chunk], noise, wake_word=False)
                 pre.clear()
             elif loud:
-                # Cacharro: a burst that starts right after another one is the middle of a
-                # sentence ("…que yo le he dicho cacharro"): never a call.
-                fresh = time.time() - burst_end > 0.7
+                # Cacharro: a burst that carries on from one cut at its longest is the middle of a
+                # sentence ("…que yo le he dicho cacharro"): never a call. After any pause, it can be.
+                fresh = not cortada or calladas >= 5
+                calladas = 0
                 frames, quiet, peak = [chunk], 0, level
                 # Up to 1.6 s, or until 0.48 s of silence. Staying in needs a lower bar than
                 # getting in: a quiet laptop mic dips below the trigger level mid-word.
@@ -854,7 +867,8 @@ class Ears:
                     frames.append(c)
                     lv = float(np.sqrt(np.mean(c.astype(np.float32) ** 2)))
                     peak = max(peak, lv)
-                    quiet = quiet + 1 if lv < max(noise * 1.8, 250) else 0
+                    quiet = quiet + 1 if lv < max(noise * 1.8, 180) else 0
+                cortada = quiet < 3
                 audio = np.concatenate([*pre, *frames]).astype(np.float32) / 32768.0
                 audio = np.concatenate(
                     [audio, np.zeros(SR // 4, np.float32)]
@@ -869,8 +883,7 @@ class Ears:
                 pre.clear()
                 # with the GPU, the big model also checks for "Cacharro" (tiny misheard it often)
                 gpu = getattr(self, "gpu", False)
-                heard = self.burst_text(stt if gpu else wake, audio, hint=not gpu)
-                burst_end = time.time()
+                heard = self.burst_text(stt if gpu else wake, audio)
                 # Cacharro: a call is "(Oye) Cacharro…" at the START of what you say after a
                 # pause; the name in the middle of a sentence doesn't wake it.
                 fin = cacharro_nombre.llamada(heard) if fresh else None
@@ -896,6 +909,7 @@ class Ears:
                     self.app.conversing = False
             else:
                 pre.append(chunk)
+                calladas += 1
                 noise = noise * 0.98 + level * 0.02 if not mouth.speaking else noise
                 self.app.set_state(
                     "speaking" if mouth.speaking else "follow" if follow else "idle"
@@ -909,16 +923,15 @@ class Ears:
             chunk = stream.read(CHUNK)[0][:, 0]
             frames.append(chunk)
             if float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) > max(
-                noise * 2.5, 400
+                noise * 2.5, 260
             ):
                 last_voice, voiced = time.time(), True
             if voiced and time.time() - last_voice > s["pause_s"]:
                 break
             if not voiced and time.time() - start > 6:
+                # Cacharro: called and then silence: it beeped already, so it just stops listening
                 self.app.set_state("idle")
-                if wake_word:
-                    self.app.mouth.say("¿Sí? Dime.")
-                    self.app.conversing = True
+                self.app.conversing = False
                 return
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
         self.app.set_state("thinking")
@@ -939,9 +952,7 @@ class Ears:
         text = cacharro_nombre.quitar(text).strip()
         log.info("Heard: %s", text[:200])
         if not text or _HALLUCINATION.match(text):
-            if wake_word:
-                self.app.mouth.say("¿Sí? Dime.")
-                self.app.conversing = True
+            self.app.conversing = False  # nothing understood: never talk by itself
             return
         if not voice_id.is_owner(audio):
             log.info("Ignored: not the owner's voice")
@@ -968,7 +979,7 @@ class Ears:
                 time.sleep(0.1)
         finally:
             self.app.answering = False
-        self.app.conversing = full.strip().endswith("?")
+        self.app.conversing = espera_respuesta(full, self.app.juego.activo)
 
 
 # -- HUD window + floating widget ------------------------------------------------------------------
@@ -1914,6 +1925,9 @@ if __name__ == "__main__":
         )
         assert _STOP.match("para") and not _STOP.match("para la música")
         assert _STOP.match("Cállate.")
+        assert espera_respuesta("Voy a apagar el ordenador. ¿Lo hago? Di sí o cancela.", True)
+        assert espera_respuesta("¿A quién se lo mando?") and not espera_respuesta("¿A quién se lo mando?", True)
+        assert not espera_respuesta("Hecho. ¿Necesitas algo más?") and not espera_respuesta("Son las tres.")
         ej, con = cacharro_juego.es_juego, {"valorant-win64-shipping", "javaw"}
         assert ej(r"C:\Riot Games\VALORANT-Win64-Shipping.exe", False, con)
         assert not ej("C:/x/javaw.exe", False, con) and ej("C:/x/javaw.exe", True, con)

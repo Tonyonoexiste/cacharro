@@ -29,7 +29,8 @@ object Nombre {
     /** null = no han dicho su nombre; "" = sólo lo han llamado; otro texto = la orden. */
     fun orden(n: String, heard: String): String? {
         if (n != "Cacharro") {
-            val clave = suena(n); val h = normalize(heard)
+            // «Chacarro» y «Cacharro» se confunden al decirlos y al oírlos: vale cualquiera de los dos
+            val claves = suena(n).let { if (it == "xakaro") listOf(it, "kaxaro") else listOf(it) }; val h = normalize(heard)
             val toks = Regex("\\w+").findAll(h).toList()
             // sólo al principio: el modelo del móvil escribe «al ver» por «Albert», y eso se dice mucho en mitad de una frase
             val w = toks.map { it.value }
@@ -39,7 +40,7 @@ object Nombre {
                 if (w.size > 1 && w[0] in setOf("hoy", "oye", "je") && w[1] in setOf("he", "el", "e", "y")) add(2)
             }
             for (i in desde) for (k in 1..n.split(" ").size + 1) {
-                if (i + k <= toks.size && cerca(suena(toks.subList(i, i + k).joinToString("") { it.value }), clave))
+                if (i + k <= toks.size && suena(toks.subList(i, i + k).joinToString("") { it.value }).let { s -> claves.any { cerca(s, it) } })
                     return h.substring(toks[i + k - 1].range.last + 1).trim(' ', ',')
             }
             return null

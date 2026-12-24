@@ -480,7 +480,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return "Only delete a routine when the user asks."
         return {"final": "Rutina borrada." if borra_rutina(str(args.get("phrase", ""))) else "No encuentro esa rutina."}
     if name == "game_mode":
-        if not pide(r"\b(modo|juego|jugar|gr[aá]fica)\b"):
+        if args.get("on") is not False and not pide(r"\b(modo|juego|jugar|gr[aá]fica)\b"):
             return "Only change game mode when the user asks."
         return {"final": modo_juego(args.get("on") is not False)}
     return f"Unknown tool {name}"
