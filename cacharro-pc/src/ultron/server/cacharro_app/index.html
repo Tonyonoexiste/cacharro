@@ -394,7 +394,8 @@ class Sphere {
     this.col = hexRgb("#00e5ff"); this.acc = hexRgb("#ff9a1e"); this.cur = this.col; this.e = 0.3; this.k = 1;
     this.ph = 0; this.last = performance.now(); this.bg = opts.bg !== false;
     this.stars = Array.from({ length: 40 }, () => [Math.random() * 6.283, 0.45 + Math.random() * 0.5, 0.2 + Math.random(), Math.random()]);
-    const loop = (now) => { this.draw(now); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
+    // ligera: en reposo, la mitad de dibujos; y ninguno si estás en otra pestaña
+    const loop = (now) => { if (this.c.offsetParent && now - this.last > (this.state === "idle" ? 30 : 14)) this.draw(now); requestAnimationFrame(loop); }; requestAnimationFrame(loop); }
   setColors(c, a) { this.col = hexRgb(c); this.acc = hexRgb(a); }
   draw(now) {
     const dt = Math.min(0.05, (now - this.last) / 1000); this.last = now; const t = now / 1000;
@@ -536,6 +537,7 @@ $("#nomform").onsubmit = async (e) => {
 };
 let lastAt = 0, version = 0;
 async function poll() {
+  if (document.hidden) return; // minimizada: no pregunta nada
   try {
     const d = await api("/api/cacharro/estado");
     if (version && d.version !== version && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) { location.hash = document.querySelector(".tab.on").id.slice(2); location.reload(); return; }
@@ -549,7 +551,7 @@ async function poll() {
     if (Date.now() / 1000 - d.ultimo.at > 90) { $("#dijiste").textContent = ""; $("#respuesta").textContent = ""; }
   } catch { $("#estado").textContent = "Sin conexión con Cacharro"; sphere.state = "paused"; }
 }
-setInterval(poll, 700); poll();
+setInterval(poll, 700); poll(); document.addEventListener("visibilitychange", poll);
 // tras actualizarse, vuelve a la pestaña en la que estabas
 addEventListener("load", () => { const h = location.hash.slice(1); if (h && document.getElementById("t-" + h)) { history.replaceState(null, "", location.pathname); tab(h); } });
 

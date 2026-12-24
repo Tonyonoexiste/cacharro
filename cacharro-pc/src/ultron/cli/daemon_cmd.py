@@ -150,10 +150,40 @@ def _legacy_linux_daemon(pid: int) -> bool | None:
     return bool(command) and command[0] == "serve"
 
 
+def _process_identity(pid: int) -> dict | None:
+    """Cacharro: Windows too. After a reboot it gives the old server's PID to another
+    program, and the new server refused to start ("already registered")."""
+    if sys.platform != "win32":
+        return _linux_process_identity(pid)
+    import psutil
+
+    try:
+        started = int(psutil.Process(pid).create_time() * 1000)
+    except psutil.Error:
+        return None
+    return {"pid": pid, "start_ticks": started, "boot_id": "windows"}
+
+
+def _same_windows_process(pid: int) -> bool:
+    recorded = _read_pid_identity()
+    current = _process_identity(pid)
+    if current and recorded.get("pid") == pid:
+        return abs(current["start_ticks"] - recorded["start_ticks"]) < 1000
+    # Registered before the identity was kept: at least it has to be a Python program.
+    import psutil
+
+    try:
+        return psutil.Process(pid).name().lower().startswith(("python", "ultron"))
+    except psutil.Error:
+        return True
+
+
 def _registered_pid_alive(pid: int) -> bool:
     """Reject reused Linux PIDs without comparing mutable wall-clock times."""
     if not _pid_alive(pid):
         return False
+    if sys.platform == "win32":
+        return _same_windows_process(pid)
     if sys.platform != "linux":
         return True
     current = _linux_process_identity(pid)
@@ -289,7 +319,7 @@ def _write_pid_unlocked(
     if existing is not None and existing != pid and _registered_pid_alive(existing):
         if not (ready and same_launch and current.get("ready") is False):
             raise RuntimeError(f"Another server is already registered (PID {existing})")
-    identity = _linux_process_identity(pid)
+    identity = _process_identity(pid)
     if identity is not None:
         secure_write_json(_PID_FILE.with_suffix(".identity.json"), identity)
     else:

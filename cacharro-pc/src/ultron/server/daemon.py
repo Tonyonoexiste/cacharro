@@ -8,6 +8,7 @@ from typing import Any
 
 import uvicorn
 
+from ultron import cacharro_ligero
 from ultron.cli.daemon_cmd import clear_server_state, record_server_state
 
 
@@ -31,8 +32,10 @@ class DaemonServer(uvicorn.Server):
 
 def run_server(app: Any, *, host: str, port: int, log_level: str = "info") -> None:
     server = DaemonServer(
-        uvicorn.Config(app, host=host, port=port, log_level=log_level)
+        # Cacharro: no line on disk for every request (the ball and the window ask all day)
+        uvicorn.Config(app, host=host, port=port, log_level=log_level, access_log=False)
     )
+    cacharro_ligero.vigila()
     try:
         server.run()
     finally:

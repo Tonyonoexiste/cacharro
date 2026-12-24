@@ -35,10 +35,20 @@ import webbrowser
 from pathlib import Path
 from urllib.parse import urlparse
 
+if __name__ == "__main__" and not {"--child", "--check"} & set(sys.argv):
+    # Cacharro: the process that only watches over the app needs nothing of what follows.
+    from ultron.cacharro_guardian import vigila
+
+    vigila()
+    sys.exit()
+
+# Cacharro: numpy sets aside ~25 MB per processor thread (640 MB here) for sums it never does.
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+
 import httpx
 import numpy as np
 
-from ultron import cacharro_censura, cacharro_nombre, cacharro_voz_local, voice_id
+from ultron import cacharro_censura, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
 from ultron.core.paths import get_config_dir
 
 # Cacharro: the venv may live outside the code folder (e.g. %USERPROFILE%\.openjarvis\venv,
@@ -211,7 +221,13 @@ def _uses_local_omniroute() -> bool:
 def ensure_services() -> None:
     """Start OmniRoute and the Ultron server (hidden) unless already running."""
     global API, HUD, HUD_PORT
-    out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the children
+    registro = HOME_DIR / "desktop-services.log"
+    try:  # Cacharro: it only ever grew; past 5 MB start again, keeping the last one
+        if registro.stat().st_size > 5 << 20:
+            registro.replace(registro.with_suffix(".old.log"))
+    except OSError:
+        pass
+    out = open(registro, "ab")  # noqa: SIM115 -- lives as long as the children
     if _uses_local_omniroute() and not _port_open(20128):
         omni = Path(os.environ.get("APPDATA", "")) / "npm" / "omniroute.cmd"
         log.info("Starting OmniRoute")
@@ -251,32 +267,41 @@ def ensure_services() -> None:
                 creationflags=NOWIN,
             )
         )
-    if not _is_hud(HUD_PORT):
-        log.info("Starting Ultron HUD")
-        _CHILDREN.append(
-            subprocess.Popen(
-                [
-                    str(BIN / "ultron.exe"),
-                    "gui",
-                    "--no-browser",
-                    "--no-server",
-                    "--api-port",
-                    str(port),
-                    "--frontend-port",
-                    str(HUD_PORT),
-                ],
-                cwd=ROOT,
-                stdout=out,
-                stderr=out,
-                creationflags=NOWIN,
-            )
-        )
+    if os.environ.get("CACHARRO_HUD", "0") == "1":
+        _start_hud()
     for _ in range(180):
         # Cacharro: con Gemini no hay OmniRoute que esperar.
         if (_port_open(20128) or not _uses_local_omniroute()) and _port_open(port):
             return
         time.sleep(1)
     log.warning("Services did not come up in time")
+
+
+def _start_hud() -> None:
+    """OpenUltron's old panel (Node.js, ~190 MB). Cacharro has its own window, so this only
+    starts when something opens the panel (or with CACHARRO_HUD=1)."""
+    if _is_hud(HUD_PORT):
+        return
+    log.info("Starting Ultron HUD")
+    out = open(HOME_DIR / "desktop-services.log", "ab")  # noqa: SIM115 -- lives as long as the child
+    _CHILDREN.append(
+        subprocess.Popen(
+            [
+                str(BIN / "ultron.exe"),
+                "gui",
+                "--no-browser",
+                "--no-server",
+                "--api-port",
+                str(urlparse(API).port),
+                "--frontend-port",
+                str(HUD_PORT),
+            ],
+            cwd=ROOT,
+            stdout=out,
+            stderr=out,
+            creationflags=NOWIN,
+        )
+    )
 
 
 def stop_server() -> None:
@@ -683,7 +708,6 @@ class Ears:
         # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
         # Cacharro: modelos multilingües (los ".en" solo entienden inglés).
-        wake = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=2)
         self.gpu = False
         # Cacharro: with an NVIDIA card, large-v3-turbo on the GPU (~0.6 s, far fewer
         # mishearings than base); without one (or if CUDA fails), base on the CPU.
@@ -702,14 +726,16 @@ class Ears:
                     stt = WhisperModel(
                         os.environ.get("ULTRON_DESKTOP_STT_GPU", "large-v3-turbo"),
                         device="cuda",
-                        compute_type="float16",
+                        # half the graphics memory of float16 (0.9 GB, not 1.8), same speed and text
+                        compute_type="int8_float16",
                     )
                     stt.transcribe(np.zeros(16000, np.float32), language=LANG)  # loads the CUDA libraries now
                     self.gpu = True
                     log.info("Speech recognition on the GPU")
-                    return wake, stt
+                    return None, stt  # the big model also checks for the name: no tiny one
             except Exception:
                 log.warning("GPU speech recognition unavailable; using the CPU", exc_info=True)
+        wake = WhisperModel("tiny", device="cpu", compute_type="int8", cpu_threads=2)
         stt = WhisperModel(
             os.environ.get("ULTRON_DESKTOP_STT", "base"),
             device="cpu",
@@ -1003,6 +1029,7 @@ def open_hud() -> None:
         return
 
     def go():
+        _start_hud()
         # Wait for Ultron's own HUD. Another app (e.g. a different vite site) may hold
         # the default port, so check the page itself, not just that the port is open.
         url = HUD
@@ -1713,6 +1740,7 @@ class UltronApp:
 
     def _boot(self) -> None:
         self.set_state("starting")
+        cacharro_ligero.vigila()
         ensure_services()
         # Online as soon as the brain answers; the voice models keep loading in the background.
         self.set_state("idle")
@@ -1774,29 +1802,6 @@ def show_phone_info() -> None:
     ).start()
 
 
-def watchdog() -> None:
-    """Run the app in a child process and start it again if it crashes.
-
-    The audio and tray libraries are native code; a crash there (Windows heap corruption)
-    can't be caught in Python. Quit from the tray exits with 0 and ends this too.
-    """
-    args = [a for a in sys.argv[1:] if a != "--child"]
-    crashes: list[float] = []
-    while True:
-        rc = subprocess.call(
-            [sys.executable, "-m", "ultron.ultron_desktop", "--child", *args]
-        )
-        if rc == 0:
-            return
-        now = time.time()
-        crashes = [t for t in crashes if now - t < 300] + [now]
-        log.error("Ultron desktop exited with code %#x; restarting", rc & 0xFFFFFFFF)
-        if len(crashes) > 5:  # crashing over and over: stop instead of looping forever
-            log.error("Ultron desktop keeps crashing; giving up")
-            return
-        time.sleep(3)
-
-
 def main() -> None:
     HOME_DIR.mkdir(exist_ok=True)
     logging.basicConfig(
@@ -1805,9 +1810,6 @@ def main() -> None:
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     logging.getLogger("httpx").setLevel(logging.WARNING)  # no line per 4-second poll
-    if "--child" not in sys.argv:
-        watchdog()
-        return
     # One copy only (a second one would answer every question twice).
     ctypes.windll.kernel32.CreateMutexW(None, False, "Local\\UltronDesktop")
     if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
@@ -1821,7 +1823,9 @@ def main() -> None:
     except Exception:
         pass
     load_env()
-    if os.environ.get("CACHARRO_VENTANA", "1") == "1":  # 0 = solo la bola flotante
+    # 0 = solo la bola flotante. Cacharro: when it starts with Windows (no --open), no window
+    # either: it's a whole Edge; the ball, the tray icon or the shortcut open it.
+    if "--open" in sys.argv and os.environ.get("CACHARRO_VENTANA", "1") == "1":
         open_app()  # Cacharro: the sphere window, also after a restart
     try:
         UltronApp().run()

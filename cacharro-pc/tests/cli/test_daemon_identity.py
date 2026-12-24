@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -266,4 +267,22 @@ def test_corrupt_identity_uses_legacy_verification(linux_process, identity):
     daemon_cmd._PID_FILE.with_suffix(".identity.json").write_text(json.dumps(identity))
     linux_process["argv"] = ["/usr/bin/sleep", "100"]
 
+    assert daemon_cmd._read_pid() is None
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows PID reuse")
+def test_windows_pid_reused_after_reboot_is_not_the_server(tmp_path, monkeypatch):
+    monkeypatch.setattr(daemon_cmd, "_PID_FILE", tmp_path / "server.pid")
+    monkeypatch.setattr(daemon_cmd, "_STATE_FILE", tmp_path / "server.json")
+    pid = os.getpid()
+    daemon_cmd._write_pid(pid, "127.0.0.1", 8765)
+    assert daemon_cmd._read_pid() == pid
+    # Same PID, but the program holding it started at another time: another program.
+    identity = tmp_path / "server.identity.json"
+    saved = json.loads(identity.read_text())
+    identity.write_text(json.dumps({**saved, "start_ticks": saved["start_ticks"] - 60_000}))
+    assert daemon_cmd._read_pid() is None
+    # Registered by an older version (no identity), now a system process (PID 4).
+    (tmp_path / "server.pid").write_text("4")
+    monkeypatch.setattr(daemon_cmd, "_pid_alive", lambda _pid: True)
     assert daemon_cmd._read_pid() is None

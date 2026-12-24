@@ -63,13 +63,12 @@ if ($k) {
     Write-Host "Consíguela gratis en $web"
     $k = (Read-Host "Pega aquí tu clave").Trim()
 }
-$hud = if (Get-Command node -ErrorAction SilentlyContinue) { "1" } else { "0" }
 $old[$var] = $k
 $old["ULTRON_PROVIDER"] = $prov
 $old["ULTRON_API_PORT"] = "$port"
 $old["CACHARRO_LANG"] = "es"
 $old["CACHARRO_REMOTO"] = "1"
-if (-not $old.ContainsKey("CACHARRO_HUD")) { $old["CACHARRO_HUD"] = $hud }
+if (-not $old.ContainsKey("CACHARRO_HUD")) { $old["CACHARRO_HUD"] = "0" }
 $old.GetEnumerator() | Sort-Object Name | ForEach-Object { "$($_.Name)=$($_.Value)" } |
     Set-Content -Path $keys -Encoding UTF8
 Write-Host "Guardado en $keys (solo en este PC; nunca se sube a GitHub)."

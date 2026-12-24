@@ -108,6 +108,14 @@ Para abrirlo otra vez: acceso **Cacharro** del escritorio o `Iniciar Cacharro.cm
 
 Sin la clave, nadie de tu red puede usarlo: el servidor comprueba la IP real de quien llama, no solo la cabecera.
 
+## Que casi no se note
+
+Medido en reposo en un PC con tarjeta NVIDIA: unos 160 MB de RAM y un 0,4 % del procesador, más 0,9 GB de la tarjeta gráfica para entender la voz (`CACHARRO_GPU=0` lo quita, a cambio de entender peor).
+
+- Un minuto después de arrancar (y luego cada 5 minutos) devuelve a Windows la memoria que solo hizo falta al empezar (`cacharro_ligero.py`).
+- Si arranca solo con Windows no abre la ventana: ábrela con la bola o el acceso directo. Minimizada no gasta casi nada.
+- Las voces naturales (✨) usan unos 6 GB de la gráfica y 10 GB de disco; las normales, nada.
+
 ## Ajustes
 
 Todo está en `%USERPROFILE%\.openjarvis\cloud-keys.env` (nunca se sube a GitHub):
@@ -122,7 +130,8 @@ Todo está en `%USERPROFILE%\.openjarvis\cloud-keys.env` (nunca se sube a GitHub
 | `ULTRON_BRAIN_MODEL` | otro modelo de Gemini (por defecto `gemini-flash-lite-latest`; `ULTRON_BRAIN_BACKUP` = el de reserva) |
 | `ULTRON_API_PORT` | puerto (8765, el que usa la app Android) |
 | `CACHARRO_REMOTO` | `0` para que solo funcione en este PC, sin móvil |
-| `CACHARRO_HUD` | `1` para abrir la ventana con el orbe (necesita Node.js 22) |
+| `CACHARRO_HUD` | `1` para tener encendido el panel antiguo de OpenUltron (unos 190 MB; necesita Node.js 22) |
+| `CACHARRO_VENTANA` | `0` para que el acceso directo no abra la ventana, solo la bola |
 | `ULTRON_DESKTOP_STT` | `small` para entender mejor (más lento) en lugar de `base` |
 | `ULTRON_VOICE` | otra voz, p. ej. `es-ES-ElviraNeural` o `es-MX-JorgeNeural` |
 | `ULTRON_FX` | efecto robótico: `0` limpio, `0.5` por defecto, `1` como Ultron |
