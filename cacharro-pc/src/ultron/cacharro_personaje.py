@@ -17,7 +17,7 @@ from ctypes import wintypes
 import numpy as np
 from PIL import Image, ImageDraw
 
-from ultron import cacharro_imagen
+from ultron import cacharro_gestos, cacharro_imagen
 
 log = logging.getLogger("ultron-desktop")
 OVER = 0.03  # this much stays below the edge, so swaying never shows a gap
@@ -144,9 +144,10 @@ class Personaje:
             self.win.attributes("-topmost", True)
             capa(self.win)
 
-    def frame(self, key: tuple | None, lado: str, visible: bool, state: str, nivel: float | None, color: str) -> None:
+    def frame(self, key: tuple | None, lado: str, visible: bool, state: str, nivel: float | None, color: str,
+              ojos: list | None = None, gesto: tuple | None = None) -> None:
         """One tick. key = (picture, mouth, size), or None when the character isn't used;
-        nivel = how loud the voice is (None = not speaking)."""
+        nivel = how loud the voice is (None = not speaking); gesto = (reaction, seconds since it began)."""
         now = time.perf_counter()
         dt, self.last = min(0.1, now - self.last), now
         if key is None:
@@ -168,11 +169,15 @@ class Personaje:
         self._ver(True)
         img = self.bocas[round(self.o * (len(self.bocas) - 1))]
         w, h = img.size
+        que, gt = gesto or ("", 0.0)
+        g = cacharro_gestos.fuerza(gt) if que else 0.0
+        if g:
+            img = cacharro_gestos.cara(img, cacharro_gestos.puntos(w, h, list(key[1]), ojos or []), que, g, gt)
         u = self.fuera - 1
         # comes out with a little bounce, goes in smoothly
         e = 1 + 2.2 * u**3 + 1.2 * u**2 if visible else self.fuera**2 * (3 - 2 * self.fuera)
         sin_boca = not key[1]
-        sube = h * (0.006 * math.sin(now * 1.6) + (0.05 if sin_boca else 0.008) * self.o)
+        sube = h * (0.006 * math.sin(now * 1.6) + (0.05 if sin_boca else 0.008) * self.o + (cacharro_gestos.sube(que, g, gt) if g else 0.0))
         aire = round(h * 0.16)  # room above for the bounce and the dots
         fr = Image.new("RGBA", (w, h + aire), (0, 0, 0, 0))
         dx = round((1 - min(1.0, e)) * w * 0.35) * (1 if lado == "derecha" else -1)
@@ -187,5 +192,7 @@ class Personaje:
                 cx = dx + w / 2 + (i - 1) * r * 3.4
                 d.ellipse((cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1), fill=(0, 0, 0, int(150 * self.pensando)))
                 d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=rgb + (int(255 * self.pensando),))
+        if g:
+            cacharro_gestos.aire(fr, que, g, gt, dx + w / 2, dy, w, h)
         x0, _y0, x1, y1 = _zona()
         pintar(_user.GetParent(self.win.winfo_id()), fr, x1 - w if lado == "derecha" else x0, y1 - fr.height)

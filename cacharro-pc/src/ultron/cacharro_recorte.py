@@ -1,8 +1,9 @@
 """Cacharro: cut a picture out of its background and find its mouth, on this PC.
 
 quitar_fondo(img)  the picture without its background (None if it can't tell them apart)
-buscar_boca(img)   [x, y, width] as fractions of the picture (None if there is no face)
-boca_gemini(img)   the same, asking Gemini: for drawings and animals. It sends the picture
+buscar_cara(img)   its mouth [x, y, width] and its eyes [x, y, x, y], as fractions of the picture
+                   ([], [] if there is no face)
+cara_gemini(img)   the same, asking Gemini: for drawings and animals. It sends the picture
                    to Google, so it only runs when the user presses its button.
 """
 
@@ -11,7 +12,6 @@ from __future__ import annotations
 import base64
 import functools
 import io
-import json
 import os
 import re
 from pathlib import Path
@@ -87,13 +87,13 @@ def quitar_fondo(img: Image.Image) -> Image.Image | None:
     return out
 
 
-def buscar_boca(img: Image.Image) -> list[float] | None:
+def buscar_cara(img: Image.Image) -> tuple[list[float], list[float]]:
     """YuNet, on two sizes: a face that fills the picture is found better with some margin."""
     plano = Image.new("RGBA", img.size, (128, 128, 128, 255))
     plano.alpha_composite(img.convert("RGBA"))
     s = _modelo("face_detection_yunet_2023mar.onnx")
     w, h = img.size
-    mejor, boca = 0.0, None
+    mejor, boca, ojos = 0.0, [], []
     for lado in (640, 380):
         k = lado / max(w, h)
         ox, oy = (640 - w * k) / 2, (640 - h * k) / 2
@@ -115,14 +115,19 @@ def buscar_boca(img: Image.Image) -> list[float] | None:
             if 0 < bx < 1 and 0 < by < 1:
                 mejor = float(nota[i])
                 boca = _boca(bx, by, float(np.hypot(x2 - x1, y2 - y1)) * 1.1 / k / w)
-    return boca
+                ojos = _ojos([v for x, y in pts[:2] for v in ((x - ox) / k / w, (y - oy) / k / h)])
+    return boca, ojos
 
 
 def _boca(x: float, y: float, ancho: float) -> list[float]:
     return [round(float(x), 4), round(float(y), 4), round(min(0.9, max(0.04, float(ancho))), 4)]
 
 
-def boca_gemini(img: Image.Image) -> list[float] | None:
+def _ojos(v: list[float]) -> list[float]:
+    return [round(float(x), 4) for x in v] if all(0 < x < 1 for x in v) else []
+
+
+def cara_gemini(img: Image.Image) -> tuple[list[float], list[float]]:
     import httpx
 
     from ultron.server.cacharro_api import _value
@@ -135,9 +140,10 @@ def boca_gemini(img: Image.Image) -> list[float] | None:
     b = io.BytesIO()
     plano.convert("RGB").save(b, "JPEG", quality=88)
     pide = (
-        "Find the mouth of the main character in this picture (person, animal, drawing or object with a face). "
-        'Answer only JSON: {"box_2d": [ymin, xmin, ymax, xmax]} with the tight box around the lips or mouth, '
-        'normalized to 0-1000. If it has a face but no visible mouth, give where the mouth would be. If there is no face at all: {"box_2d": null}'
+        "Find the mouth and both eyes of the main character in this picture (person, animal, drawing or object with a face). "
+        'Answer only JSON: {"mouth": [ymin, xmin, ymax, xmax], "eye1": [ymin, xmin, ymax, xmax], "eye2": [ymin, xmin, ymax, xmax]} with the tight '
+        "boxes around the lips or mouth and around each eye, normalized to 0-1000. If it has a face but no visible mouth, give where the mouth "
+        'would be. An eye that cannot be seen: null. If there is no face at all: {"mouth": null, "eye1": null, "eye2": null}'
     )
     try:
         r = httpx.post(
@@ -145,7 +151,7 @@ def boca_gemini(img: Image.Image) -> list[float] | None:
             headers={"Authorization": f"Bearer {clave}"},
             json={
                 "model": os.environ.get("CACHARRO_MODELO_BOCA", "gemini-flash-lite-latest"),
-                "max_tokens": 200,
+                "max_tokens": 300,
                 "reasoning_effort": "none",
                 "messages": [{"role": "user", "content": [
                     {"type": "text", "text": pide},
@@ -158,10 +164,11 @@ def boca_gemini(img: Image.Image) -> list[float] | None:
         texto = r.json()["choices"][0]["message"]["content"] or ""
     except Exception as exc:
         raise ValueError("Gemini no ha contestado. Prueba otra vez dentro de un momento.") from exc
-    m = re.search(r"\{.*\}", texto, re.S)
-    try:
-        caja = json.loads(m.group(0))["box_2d"] if m else None
-        y0, x0, y1, x1 = (min(1.0, max(0.0, float(v) / 1000)) for v in caja)
-    except (ValueError, TypeError, KeyError):
-        return None
-    return _boca((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0) if x1 > x0 and y1 > y0 else None
+    n = r"\s*(-?[\d.]+)\s*"  # read piece by piece: the small model doesn't always close its JSON well
+    cajas = {k: [min(1.0, max(0.0, float(v) / 1000)) for v in m.groups()] if (m := re.search(rf'"{k}"\s*:\s*\[{n},{n},{n},{n}\]', texto)) else None
+             for k in ("mouth", "eye1", "eye2")}
+    if not cajas["mouth"]:
+        return [], []
+    y0, x0, y1, x1 = cajas["mouth"]
+    ojos = [v for k in ("eye1", "eye2") if (c := cajas[k]) for v in ((c[1] + c[3]) / 2, (c[0] + c[2]) / 2)]
+    return _boca((x0 + x1) / 2, (y0 + y1) / 2, x1 - x0) if x1 > x0 and y1 > y0 else [], _ojos(ojos) if len(ojos) == 4 else []

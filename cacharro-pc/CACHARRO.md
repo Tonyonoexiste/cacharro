@@ -44,11 +44,17 @@ El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia
 **Ver tu pantalla:** di «Cacharro, mira mi pantalla y dime qué error sale», «léeme lo que pone en la pantalla» o «tradúceme lo que hay en la pantalla». Hace una captura del monitor en el que estás (o «la otra pantalla», «mis dos pantallas»), la manda a Gemini (Google) y te contesta. Solo mira cuando se lo pides y no guarda la captura. Necesita la clave de Gemini.
 
 **Tu imagen en lugar de la esfera:** en la pestaña **Personalización**, pega una imagen con Ctrl + V (o arrástrala, o elígela). Cacharro le quita el fondo, la guarda en PNG y busca la boca; al hablar, la abre y la cierra. Sale en la ventana del PC, en la bola flotante y en el móvil (desde el móvil también se puede elegir).
-- Si la boca no queda bien, haz clic donde esté, o pulsa **«Buscar la boca con Gemini»**, que va mejor con dibujos y animales. Solo ese botón envía la imagen a Google; lo demás se hace en este PC.
+- Si la boca no queda bien, haz clic donde esté, o pulsa **«Buscar la cara con Gemini»**, que va mejor con dibujos y animales. Solo ese botón envía la imagen a Google; lo demás se hace en este PC.
 - Con **«Quitar el fondo»** puedes volver a ponerle su fondo.
 - **En el escritorio, el personaje sale de una esquina** al decir «Cacharro», contesta desde ahí y se esconde al acabar (con «Solo al hablar»; si no, se queda asomado). Elige la esquina y el tamaño, o déjalo dentro de la bola. Si apagas la bola flotante, tampoco sale.
 - **Historial:** está arriba, en «Historial de imágenes»; pulsa una para usarla o ✕ para borrarla. Están en `%USERPROFILE%\.openjarvis\cacharro-imagenes`.
 - En el escritorio la boca sigue el volumen real de la voz; en la ventana y en el móvil el movimiento es simulado.
+
+**Reacciona a lo que le dices.** «Muy buen trabajo» → se sonroja; «te quiero» → corazones; un insulto o algo triste → lágrimas; un chiste → «ja, ja»; una noticia bomba → «!». Dura unos 6 segundos.
+
+- Las frases claras las reconoce el propio ordenador al momento (`cacharro_gestos.py`); el resto lo decide Gemini al contestar, sin ninguna petición de más. Con las órdenes normales no reacciona.
+- Con un personaje, los mofletes y las lágrimas salen en su cara: busca los ojos y la boca al poner la imagen. Si solo sabe la boca, calcula el resto; en dibujos y animales, lo afina el botón **«Buscar la cara con Gemini»**. La esfera saca unos ojitos.
+- Se prueba y se apaga en **Personalización → Reacciones**.
 
 ## Cuentas: correo y calendario (Google y Microsoft)
 

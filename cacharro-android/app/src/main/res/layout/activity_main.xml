@@ -243,8 +243,8 @@
                         <ImageView android:id="@+id/bocaImg" android:layout_width="match_parent" android:layout_height="280dp" android:contentDescription="Tu imagen: toca donde tiene la boca" android:scaleType="fitCenter" />
                         <TextView style="@style/Label" android:text="Tamaño de la boca" />
                         <SeekBar android:id="@+id/bocaAncho" android:layout_width="match_parent" android:layout_height="48dp" android:max="66" android:progress="16" />
-                        <Button android:id="@+id/bocaBuscar" style="@style/Btn" android:layout_width="match_parent" android:text="Buscar la boca" />
-                        <Button android:id="@+id/bocaGemini" style="@style/Btn" android:layout_width="match_parent" android:text="Buscar la boca con Gemini" />
+                        <Button android:id="@+id/bocaBuscar" style="@style/Btn" android:layout_width="match_parent" android:text="Buscar la cara" />
+                        <Button android:id="@+id/bocaGemini" style="@style/Btn" android:layout_width="match_parent" android:text="Buscar la cara con Gemini" />
                         <TextView style="@style/Label" android:text="Gemini va mejor con dibujos y animales. Al pulsarlo, esa imagen se envía a Google." />
                         <Button android:id="@+id/bocaQuitar" style="@style/Btn" android:layout_width="match_parent" android:text="Sin boca (que solo se mueva)" />
                         <Button android:id="@+id/imgQuitar" style="@style/Btn" android:layout_width="match_parent" android:text="Volver a la esfera" />

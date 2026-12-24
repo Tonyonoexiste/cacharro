@@ -5,6 +5,9 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
 import android.graphics.Rect
 import android.graphics.RectF
@@ -13,6 +16,7 @@ import android.util.AttributeSet
 import android.view.View
 import kotlin.math.abs
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.min
 import kotlin.math.sin
@@ -39,7 +43,130 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     /** La imagen del usuario en lugar de la esfera (null = la esfera) y su boca: [x, y, ancho], 0..1. */
     var imagen: Bitmap? = null
     var boca = floatArrayOf()
+    /** Sus ojos: [x, y, x, y], 0..1 (vacío = se calculan con la boca). */
+    var ojos = floatArrayOf()
     private var open = 0f
+
+    /** La reacción a lo que le dices: sonrojo, amor, risa, triste o sorpresa. Las mismas cuentas que cacharro_gestos.py. */
+    private var gesto = ""
+    private var gestoT0 = 0L
+    private var gf = 0f
+    private var gt = 0f
+
+    fun reacciona(que: String) {
+        if (que !in TONO || (que == gesto && (System.nanoTime() - gestoT0) / 1e9f < DURA)) return
+        gesto = que; gestoT0 = System.nanoTime(); postInvalidateOnAnimation()
+    }
+
+    private fun sube() = when (gesto) {
+        "risa" -> 0.012f * gf * abs(sin(gt * 11))
+        "sorpresa" -> 0.014f * abs(sin(gt * 6)) * exp(-gt * 1.2f)
+        "triste" -> -0.03f * gf
+        else -> 0f
+    }
+
+    private val gp = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    private fun moflete(cv: Canvas, x: Float, y: Float, r: Float, f: Float) {
+        val c = intArrayOf(255, 60, 100)
+        cv.save(); cv.translate(x, y)
+        cv.save(); cv.scale(1f, 0.72f)
+        gp.style = Paint.Style.FILL; gp.color = Color.BLACK
+        gp.shader = RadialGradient(0f, 0f, r, intArrayOf(argb(c, 0.73f * f), argb(c, 0.42f * f), argb(c, 0f)), floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        cv.drawCircle(0f, 0f, r, gp); gp.shader = null
+        cv.restore()
+        gp.style = Paint.Style.STROKE; gp.strokeWidth = maxOf(0.8f, r * 0.1f); gp.strokeCap = Paint.Cap.ROUND
+        gp.color = argb(intArrayOf(225, 30, 75), 0.67f * f)
+        for (i in -1..1) cv.drawLine(i * r * 0.41f + r * 0.09f, -r * 0.2f, i * r * 0.41f - r * 0.09f, r * 0.2f, gp)
+        cv.restore()
+    }
+
+    private fun gota(cv: Canvas, x: Float, y: Float, r: Float, f: Float) {
+        gp.style = Paint.Style.FILL; gp.color = argb(intArrayOf(120, 200, 255), 0.92f * f)
+        cv.drawPath(Path().apply { moveTo(x, y - r * 2); lineTo(x + r * 0.9f, y - r * 0.2f); arcTo(RectF(x - r, y - r, x + r, y + r), 0f, 180f); lineTo(x - r * 0.9f, y - r * 0.2f); close() }, gp)
+    }
+
+    private fun corazon(cv: Canvas, x: Float, y: Float, r: Float, f: Float) {
+        gp.style = Paint.Style.FILL; gp.color = argb(intArrayOf(255, 70, 120), f)
+        val p = Path()
+        for (i in 0 until 24) {
+            val a = i / 24f * 6.2832f; val s = sin(a)
+            val px = x + r * s * s * s; val py = y - r * (13 * cos(a) - 5 * cos(2 * a) - 2 * cos(3 * a) - cos(4 * a)) / 16
+            if (i == 0) p.moveTo(px, py) else p.lineTo(px, py)
+        }
+        cv.drawPath(p, gp)
+    }
+
+    private fun texto(cv: Canvas, s: String, x: Float, y: Float, px: Float, c: IntArray, f: Float) {
+        gp.textSize = px; gp.textAlign = Paint.Align.CENTER; gp.isFakeBoldText = true; gp.strokeJoin = Paint.Join.ROUND
+        gp.style = Paint.Style.STROKE; gp.strokeWidth = px * 0.12f; gp.color = argb(intArrayOf(20, 12, 0), 0.75f * f); cv.drawText(s, x, y, gp)
+        gp.style = Paint.Style.FILL; gp.color = argb(c, f); cv.drawText(s, x, y, gp)
+    }
+
+    /** Lo que flota alrededor: corazones, «ja», «!». alto = donde empieza la cabeza. */
+    private fun aire(cv: Canvas, cx: Float, alto: Float, ancho: Float, h: Float) {
+        if (gesto == "sorpresa") {
+            texto(cv, "!", cx, maxOf(h * 0.16f, alto + h * 0.02f), h * 0.17f * (1 + 0.5f * exp(-gt * 5) * cos(gt * 16)), intArrayOf(255, 210, 60), gf)
+            return
+        }
+        val n = when (gesto) { "sonrojo" -> 3; "amor" -> 6; "risa" -> 4; else -> 0 }
+        for (i in 0 until n) {
+            val p = (gt * 0.45f + i.toFloat() / n) % 1f
+            val a = 0.92f * gf * sin(Math.PI.toFloat() * p)
+            val x = cx + sin(i * 2.4f + 0.8f) * ancho * 0.36f + sin(p * 6 + i) * ancho * 0.02f
+            val y = alto + h * 0.38f * (1 - p) - h * 0.03f
+            if (gesto == "risa") texto(cv, "ja", x, y, h * 0.075f, intArrayOf(255, 215, 70), a)
+            else corazon(cv, x, y, h * (0.026f + 0.008f * (i % 3)), a)
+        }
+    }
+
+    /** Los mofletes o las lágrimas, en el sitio de la imagen y sin salirse de la figura. */
+    private fun cara(cv: Canvas, w: Float, h: Float) {
+        if (gesto == "sorpresa") return
+        var a: FloatArray; var b: FloatArray
+        var m = if (boca.size == 3) floatArrayOf(boca[0] * w, boca[1] * h) else null
+        var d = 0f; var cx: Float; var cy: Float; var ux = 1f; var uy = 0f
+        a = floatArrayOf(0f, 0f); b = a
+        if (ojos.size == 4) {
+            a = floatArrayOf(ojos[0] * w, ojos[1] * h); b = floatArrayOf(ojos[2] * w, ojos[3] * h)
+            if (a[0] > b[0]) { val z = a; a = b; b = z }
+            d = hypot(b[0] - a[0], b[1] - a[1])
+        }
+        if (d > 2 && (m == null || m[1] > (a[1] + b[1]) / 2)) {
+            cx = (a[0] + b[0]) / 2; cy = (a[1] + b[1]) / 2; ux = (b[0] - a[0]) / d; uy = (b[1] - a[1]) / d
+            if (m == null) m = floatArrayOf(cx - uy * d * 1.1f, cy + ux * d * 1.1f)
+        } else if (m != null) {
+            d = maxOf(4f, min(boca[2] * w * 1.3f, 0.42f * w))
+            cx = m[0]; cy = maxOf(h * 0.08f, m[1] - 1.1f * d)
+            a = floatArrayOf(cx - d / 2, cy); b = floatArrayOf(cx + d / 2, cy)
+        } else return
+        val bx = 0.62f * (m[0] - cx); val by = 0.62f * (m[1] - cy); val s = 0.18f * d
+        val mof = arrayOf(floatArrayOf(a[0] - ux * s + bx, a[1] - uy * s + by), floatArrayOf(b[0] + ux * s + bx, b[1] + uy * s + by))
+        cv.saveLayer(0f, 0f, w, h, ATOP)
+        if (gesto == "triste") arrayOf(a, b).forEachIndexed { i, o ->
+            val k = (gt * 0.55f + i * 0.5f) % 1f
+            gota(cv, o[0] + (mof[i][0] - o[0]) * k, o[1] + d * 0.2f + (mof[i][1] - o[1]) * 1.3f * k, maxOf(1.5f, d * 0.07f) * min(1f, k * 4 + 0.3f), gf * min(1f, (1 - k) * 4))
+        } else for (q in mof) moflete(cv, q[0], q[1], maxOf(3f, d * 0.3f), gf * if (gesto == "risa") 0.6f else 1f)
+        cv.restore()
+    }
+
+    /** La esfera no tiene cara: le salen ojitos un momento. */
+    private fun ojitos(cv: Canvas, cx: Float, cy: Float, r: Float) {
+        gp.style = Paint.Style.FILL; gp.color = argb(intArrayOf(6, 10, 20), 0.75f * gf); cv.drawCircle(cx, cy, r * 0.6f, gp)
+        val y = cy - r * 0.08f - r * sube() * 3; val q = r * 0.12f
+        for (s in intArrayOf(-1, 1)) {
+            val x = cx + s * r * 0.24f; val box = RectF(x - q, y - q, x + q, y + q)
+            gp.style = Paint.Style.STROKE; gp.strokeCap = Paint.Cap.ROUND; gp.strokeWidth = r * 0.05f; gp.color = argb(intArrayOf(255, 255, 255), gf)
+            when (gesto) {
+                "sorpresa" -> cv.drawOval(box, gp)
+                "triste" -> cv.drawArc(box, 20f, 140f, false, gp)
+                else -> cv.drawArc(box, 200f, 140f, false, gp)
+            }
+            if (gesto == "triste") { val p = (gt * 0.55f + if (s > 0) 0.5f else 0f) % 1f; gota(cv, x, y + q * 1.4f + p * r * 0.3f, r * 0.05f, gf * min(1f, (1 - p) * 4)) }
+            else if (gesto != "sorpresa") moflete(cv, cx + s * r * 0.38f, y + r * 0.2f, r * 0.14f, gf)
+        }
+        aire(cv, cx, cy - r * 0.8f, r * 2, r * 2)
+    }
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var patch: Bitmap? = null
 
@@ -93,12 +220,17 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         val conBoca = boca.size == 3
         canvas.save()
         canvas.clipRect(0f, 0f, w, h)
-        canvas.translate(cx, h + alto * (0.03f - 0.006f * sin(t * 1.5f) - (if (conBoca) 0.008f else 0.05f) * open))
+        // en una capa aparte mientras reacciona, para que los mofletes no se salgan de la figura
+        val capa = if (gf > 0) canvas.saveLayer(0f, 0f, w, h, null) else canvas.save()
+        canvas.translate(cx, h + alto * (0.03f - 0.006f * sin(t * 1.5f) - (if (conBoca) 0.008f else 0.05f) * open - (if (gf > 0) sube() else 0f)))
         canvas.rotate((if (habla) 0.7f else 0.25f) * sin(t * 1.9f))
         canvas.scale(s, s)
         canvas.translate(-bmp.width / 2f, -bmp.height.toFloat())
         canvas.drawBitmap(bmp, 0f, 0f, bmpPaint)
         if (conBoca && open > 0.01f) drawBoca(canvas, bmp, open)
+        if (gf > 0) cara(canvas, bmp.width.toFloat(), bmp.height.toFloat())
+        canvas.restoreToCount(capa)
+        if (gf > 0) aire(canvas, cx, h - alto * 0.97f, bmp.width * s, alto)
         canvas.restore()
     }
 
@@ -135,7 +267,9 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             "error" -> intArrayOf(190, 60, 220)
             else -> col
         }
-        cur = mix(cur, want, min(1f, dt * 4))
+        gt = (now - gestoT0) / 1e9f
+        gf = if (gesto.isNotEmpty() && gt < DURA) minOf(1f, gt / 0.35f, DURA - gt).coerceAtLeast(0f) else 0f
+        cur = mix(cur, if (gf > 0) mix(want, TONO.getValue(gesto), 0.7f * gf) else want, min(1f, dt * 4))
         val c = cur
         val a = if (state == "thinking") col else acc
         imagen?.let {
@@ -245,6 +379,7 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             paint.color = argb(c, 0.25f + 0.45f * abs(sin(t * 2 + s[3] * 9)))
             canvas.drawCircle(cx + cos(s[0]) * r * s[1], cy + sin(s[0]) * r * s[1] * 0.92f, r * 0.006f, paint)
         }
+        if (gf > 0) ojitos(canvas, cx, cy, r)
 
         if (isShown) postInvalidateOnAnimation()
     }
@@ -255,6 +390,10 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     companion object {
+        private const val DURA = 6f
+        private val ATOP = Paint().apply { xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_ATOP) }
+        private val TONO = mapOf("sonrojo" to intArrayOf(255, 90, 140), "amor" to intArrayOf(255, 60, 110), "risa" to intArrayOf(255, 200, 60), "triste" to intArrayOf(90, 140, 255), "sorpresa" to intArrayOf(255, 240, 200))
+
         /** Icosaedro subdividido una vez: 42 vértices (x,y,z seguidos) y 120 aristas (pares). */
         val GEO_V: FloatArray
         val GEO_E: IntArray

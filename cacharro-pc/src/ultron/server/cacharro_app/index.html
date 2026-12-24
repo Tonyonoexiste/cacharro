@@ -181,7 +181,7 @@
     <div class="card" id="imgcard"><canvas id="mini"></canvas>
       <h2>Tu personaje</h2>
       <p class="hint">Pon tu propia imagen en lugar de la esfera.</p>
-      <div id="suelta" tabindex="0" role="button">Pega aquí una imagen con <b>Ctrl + V</b>, arrástrala o haz clic para elegirla<br><span class="hint">PNG, JPG o WebP. Le quito el fondo y busco la boca yo solo.</span></div>
+      <div id="suelta" tabindex="0" role="button">Pega aquí una imagen con <b>Ctrl + V</b>, arrástrala o haz clic para elegirla<br><span class="hint">PNG, JPG o WebP. Le quito el fondo y busco la cara yo solo.</span></div>
       <input type="file" id="imgfile" accept="image/png,image/jpeg,image/webp,image/gif" hidden>
       <p class="hint" id="imgmsg" role="status"></p>
       <div id="histbox"><h2 style="margin-top:18px">Historial de imágenes</h2><p class="hint" id="histmsg"></p><div id="hist"></div></div>
@@ -192,12 +192,21 @@
         <canvas id="bocac"></canvas>
         <label for="bocaw">Tamaño de la boca</label>
         <input type="range" id="bocaw" min="0.04" max="0.7" step="0.01" value="0.2">
-        <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn" id="bocasi">Buscar la boca</button>
-          <button class="btn" id="bocagem">Buscar la boca con Gemini</button>
+        <div class="row" style="margin-top:12px;flex-wrap:wrap"><button class="btn" id="bocasi">Buscar la cara</button>
+          <button class="btn" id="bocagem">Buscar la cara con Gemini</button>
           <button class="btn" id="bocano">Sin boca (que solo se mueva)</button>
           <button class="btn" id="imgno">Volver a la esfera</button></div>
-        <p class="hint">Gemini va mejor con dibujos y animales. Al pulsarlo, esa imagen se envía a Google.</p>
+        <p class="hint">El óvalo es la boca y los puntos, los ojos: sirven para hablar y para sonrojarse en su sitio. Gemini va mejor con dibujos y animales. Al pulsarlo, esa imagen se envía a Google.</p>
       </div>
+    </div>
+    <div class="card">
+      <h2>Reacciones</h2>
+      <p class="hint">Si le dices «muy buen trabajo» se sonroja; si te metes con él, se pone triste. También se ríe, se sorprende y se enamora.</p>
+      <label style="display:flex;gap:10px;align-items:center;margin-top:10px;cursor:pointer">
+        <input type="checkbox" id="gestos" style="width:auto"> Que reaccione a lo que le digo</label>
+      <p class="hint" style="margin-top:14px">Pruébalas:</p>
+      <div class="row" id="gestosb" style="flex-wrap:wrap"><button class="btn" data-g="sonrojo">😊 Sonrojo</button><button class="btn" data-g="amor">😍 Amor</button><button class="btn" data-g="risa">😂 Risa</button><button class="btn" data-g="triste">😢 Triste</button><button class="btn" data-g="sorpresa">😮 Sorpresa</button></div>
+      <p class="hint" id="gestosmsg" role="status"></p>
     </div>
     <div class="card">
       <h2>Color</h2>
@@ -453,9 +462,9 @@ const mix = (a, b, t) => a.map((x, i) => Math.round(x + (b[i] - x) * t));
 
 /* La imagen del usuario en lugar de la esfera. Al abrir la boca, el labio de abajo baja (la barbilla
    no se mueve) y deja un hueco oscuro. Las mismas cuentas que cacharro_imagen.py y SphereView.kt. */
-const IMG = { ver: 0, el: null, boca: [], buf: document.createElement("canvas") };
-function setImagen(ver, boca) {
-  IMG.boca = boca || [];
+const IMG = { ver: 0, el: null, boca: [], ojos: [], buf: document.createElement("canvas") };
+function setImagen(ver, boca, ojos) {
+  IMG.boca = boca || []; IMG.ojos = ojos || [];
   if (ver === IMG.ver) return;
   IMG.ver = ver; IMG.el = null;
   if (!ver) { pintaBoca(); return; }
@@ -479,6 +488,68 @@ function imagenHablando(o) {
   }
   return buf;
 }
+/* Las reacciones a lo que le dices (sonrojo, amor, risa, triste, sorpresa).
+   Las mismas cuentas que cacharro_gestos.py y SphereView.kt. */
+const GESTO = { que: "", t0: -1e9, at: -1, dura: 6 };
+const TONO = { sonrojo: [255, 90, 140], amor: [255, 60, 110], risa: [255, 200, 60], triste: [90, 140, 255], sorpresa: [255, 240, 200] };
+function ponGesto(d) { // al abrir la ventana no repite uno viejo
+  if (!d || d.at === GESTO.at) return; GESTO.at = d.at;
+  const ya = GESTO.que === d.que && performance.now() / 1000 - GESTO.t0 < GESTO.dura;
+  if (TONO[d.que] && !ya && Date.now() / 1000 - d.at < 4) { GESTO.que = d.que; GESTO.t0 = performance.now() / 1000; }
+}
+const gestoFuerza = (t) => t >= 0 && t < GESTO.dura ? Math.max(0, Math.min(1, t / 0.35, GESTO.dura - t)) : 0;
+const gestoSube = (q, f, t) => q === "risa" ? 0.012 * f * Math.abs(Math.sin(t * 11)) : q === "sorpresa" ? 0.014 * Math.abs(Math.sin(t * 6)) * Math.exp(-t * 1.2) : q === "triste" ? -0.03 * f : 0;
+function puntosCara(w, h) { // los ojos y los mofletes; si solo se sabe la boca, a ojo
+  const { boca, ojos } = IMG; let m = boca.length ? [boca[0] * w, boca[1] * h] : null, a, b, d = 0, cx, cy, ux = 1, uy = 0;
+  if (ojos.length) { a = [ojos[0] * w, ojos[1] * h]; b = [ojos[2] * w, ojos[3] * h]; if (a[0] > b[0]) [a, b] = [b, a]; d = Math.hypot(b[0] - a[0], b[1] - a[1]); }
+  if (d > 2 && !(m && m[1] <= (a[1] + b[1]) / 2)) { cx = (a[0] + b[0]) / 2; cy = (a[1] + b[1]) / 2; ux = (b[0] - a[0]) / d; uy = (b[1] - a[1]) / d;
+    m = m || [cx - uy * d * 1.1, cy + ux * d * 1.1]; }
+  else if (m) { d = Math.max(4, Math.min(boca[2] * w * 1.3, 0.42 * w)); cx = m[0]; cy = Math.max(h * 0.08, m[1] - 1.1 * d); a = [cx - d / 2, cy]; b = [cx + d / 2, cy]; }
+  else return null;
+  const bx = 0.62 * (m[0] - cx), by = 0.62 * (m[1] - cy), s = 0.18 * d;
+  return { d, ojos: [a, b], mof: [[a[0] - ux * s + bx, a[1] - uy * s + by], [b[0] + ux * s + bx, b[1] + uy * s + by]] };
+}
+function moflete(g, x, y, r, f) {
+  g.save(); g.translate(x, y); g.save(); g.scale(1, 0.72);
+  const v = g.createRadialGradient(0, 0, 0, 0, 0, r); v.addColorStop(0, rgba([255, 60, 100], 0.73 * f)); v.addColorStop(0.5, rgba([255, 60, 100], 0.42 * f)); v.addColorStop(1, rgba([255, 60, 100], 0));
+  g.fillStyle = v; g.beginPath(); g.arc(0, 0, r, 0, 7); g.fill(); g.restore();
+  g.strokeStyle = rgba([225, 30, 75], 0.67 * f); g.lineWidth = Math.max(0.8, r * 0.1); g.lineCap = "round";
+  for (const i of [-1, 0, 1]) { g.beginPath(); g.moveTo(i * r * 0.41 + r * 0.09, -r * 0.2); g.lineTo(i * r * 0.41 - r * 0.09, r * 0.2); g.stroke(); }
+  g.restore();
+}
+function gota(g, x, y, r, f) { g.fillStyle = rgba([120, 200, 255], 0.92 * f); g.beginPath(); g.moveTo(x, y - r * 2); g.lineTo(x + r * 0.9, y - r * 0.2); g.arc(x, y, r, 0, Math.PI); g.lineTo(x - r * 0.9, y - r * 0.2); g.fill(); }
+function corazon(g, x, y, r, f) { g.fillStyle = rgba([255, 70, 120], f); g.beginPath();
+  for (let i = 0; i < 24; i++) { const a = i / 24 * 6.2832; g.lineTo(x + r * Math.sin(a) ** 3, y - r * (13 * Math.cos(a) - 5 * Math.cos(2 * a) - 2 * Math.cos(3 * a) - Math.cos(4 * a)) / 16); } g.fill(); }
+const CARA = document.createElement("canvas");
+function conCara(im, que, f, t) { // los mofletes o las lágrimas, sin salirse de la figura
+  const w = IMG.el.naturalWidth, h = IMG.el.naturalHeight, p = que === "sorpresa" ? null : puntosCara(w, h); if (!p) return im;
+  if (CARA.width !== w || CARA.height !== h) { CARA.width = w; CARA.height = h; }
+  const g = CARA.getContext("2d"); g.globalCompositeOperation = "source-over"; g.clearRect(0, 0, w, h); g.drawImage(im, 0, 0); g.globalCompositeOperation = "source-atop";
+  if (que === "triste") p.ojos.forEach(([x, y], i) => { const k = (t * 0.55 + i * 0.5) % 1, [mx, my] = p.mof[i];
+    gota(g, x + (mx - x) * k, y + p.d * 0.2 + (my - y) * 1.3 * k, Math.max(1.5, p.d * 0.07) * Math.min(1, k * 4 + 0.3), f * Math.min(1, (1 - k) * 4)); });
+  else for (const [x, y] of p.mof) moflete(g, x, y, Math.max(3, p.d * 0.3), f * (que === "risa" ? 0.6 : 1));
+  return CARA;
+}
+function aire(g, que, f, t, cx, alto, ancho, h) { // lo que flota alrededor: corazones, «ja», «!»
+  g.textAlign = "center"; g.lineJoin = "round";
+  if (que === "sorpresa") { const k = 1 + 0.5 * Math.exp(-t * 5) * Math.cos(t * 16); g.font = `700 ${h * 0.17 * k}px "Segoe UI",sans-serif`; g.textBaseline = "bottom";
+    const y = Math.max(h * 0.17, alto + h * 0.03); g.lineWidth = h * 0.016; g.strokeStyle = rgba([20, 12, 0], 0.8 * f); g.strokeText("!", cx, y); g.fillStyle = rgba([255, 210, 60], f); g.fillText("!", cx, y); return; }
+  const n = { sonrojo: 3, amor: 6, risa: 4 }[que] || 0; g.textBaseline = "middle"; g.font = `700 ${h * 0.075}px "Segoe UI",sans-serif`;
+  for (let i = 0; i < n; i++) { const p = (t * 0.45 + i / n) % 1, a = 0.92 * f * Math.sin(Math.PI * p);
+    const x = cx + Math.sin(i * 2.4 + 0.8) * ancho * 0.36 + Math.sin(p * 6 + i) * ancho * 0.02, y = alto + h * 0.38 * (1 - p) - h * 0.03;
+    if (que === "risa") { g.lineWidth = h * 0.01; g.strokeStyle = rgba([20, 12, 0], a * 0.75); g.strokeText("ja", x, y); g.fillStyle = rgba([255, 215, 70], a); g.fillText("ja", x, y); }
+    else corazon(g, x, y, h * (0.026 + 0.008 * (i % 3)), a); }
+}
+function ojitos(g, cx, cy, R, que, f, t) { // la esfera no tiene cara: le salen ojitos un momento
+  g.save(); g.fillStyle = rgba([6, 10, 20], 0.75 * f); g.beginPath(); g.arc(cx, cy, R * 0.6, 0, 7); g.fill();
+  const y = cy - R * 0.08 - R * gestoSube(que, f, t) * 3, r = R * 0.12;
+  for (const s of [-1, 1]) { const x = cx + s * R * 0.24; g.strokeStyle = rgba([255, 255, 255], f); g.lineWidth = Math.max(2, R * 0.05); g.lineCap = "round"; g.beginPath();
+    if (que === "sorpresa") g.arc(x, y, r, 0, 7); else if (que === "triste") g.arc(x, y, r, 0.35, 2.79); else g.arc(x, y, r, 3.49, 5.93);
+    g.stroke();
+    if (que === "triste") { const p = (t * 0.55 + (s > 0) * 0.5) % 1; gota(g, x, y + r * 1.4 + p * R * 0.3, R * 0.05, f * Math.min(1, (1 - p) * 4)); }
+    else if (que !== "sorpresa") moflete(g, cx + s * R * 0.38, y + R * 0.2, R * 0.14, f); }
+  aire(g, que, f, t, cx, cy - R * 0.8, R * 2, R * 2); g.restore();
+}
 // cuánto abre la boca: sílabas con altibajos, para que no parezca un metrónomo
 const silabas = (t) => Math.max(0, Math.sin(t * 13) * 0.6 + Math.sin(t * 7.3 + 1) * 0.35 + Math.sin(t * 3.1) * 0.25);
 
@@ -499,7 +570,8 @@ class Sphere {
     if (this.state === "idle") target = 0.28 + 0.08 * Math.sin(t * 1.3);
     this.e += (target - this.e) * Math.min(1, dt * 8);
     const want = this.state === "thinking" ? this.acc : (this.state === "paused" || this.state === "starting") ? [120, 130, 140] : this.col;
-    this.cur = mix(this.cur, want, Math.min(1, dt * 4));
+    const gq = GESTO.que, gt = t - GESTO.t0, gf = gq ? gestoFuerza(gt) : 0;
+    this.cur = mix(this.cur, gf ? mix(want, TONO[gq], 0.7 * gf) : want, Math.min(1, dt * 4));
     const C = this.cur, A = this.state === "thinking" ? this.col : this.acc;
 
     const dpr = window.devicePixelRatio || 1, W = this.c.clientWidth, H = this.c.clientHeight;
@@ -515,7 +587,7 @@ class Sphere {
       const habla = this.state === "speaking", want = habla ? Math.min(1, silabas(t)) : 0;
       this.o = (this.o || 0) + (want - (this.o || 0)) * Math.min(1, dt * 22);
       // el personaje, asomado desde abajo; el estado se nota en la luz que tiene detrás
-      const conBoca = IMG.boca.length > 0, im = imagenHablando(this.o), iw = IMG.el.naturalWidth, ih = IMG.el.naturalHeight;
+      const conBoca = IMG.boca.length > 0, im = gf ? conCara(imagenHablando(this.o), gq, gf, gt) : imagenHablando(this.o), iw = IMG.el.naturalWidth, ih = IMG.el.naturalHeight;
       const k = Math.min(W * 0.86 / iw, H * (this.bg ? 0.8 : 0.94) / ih), alto = ih * k, hy = H - alto * 0.6, hr = Math.max(alto, iw * k) * 0.75;
       const halo = g.createRadialGradient(cx, hy, hr * 0.2, cx, hy, hr);
       halo.addColorStop(0, rgba(C, 0.12 + 0.45 * this.e)); halo.addColorStop(1, rgba(C, 0));
@@ -523,9 +595,10 @@ class Sphere {
       if (this.state === "thinking") for (let i = 0; i < 3; i++) { const r = Math.max(3, alto * 0.014);
         g.fillStyle = rgba(C, 0.95); g.beginPath(); g.arc(cx + (i - 1) * r * 3.4, Math.max(r * 2, H - alto - r * 3 - Math.abs(Math.sin(t * 4 - i * 0.7)) * r * 1.6), r, 0, 7); g.fill(); }
       g.save(); g.globalAlpha = this.state === "paused" ? 0.5 : 1;
-      g.translate(cx, H + alto * (0.03 - 0.006 * Math.sin(t * 1.5) - (conBoca ? 0.008 : 0.05) * this.o));
+      g.translate(cx, H + alto * (0.03 - 0.006 * Math.sin(t * 1.5) - (conBoca ? 0.008 : 0.05) * this.o - (gf ? gestoSube(gq, gf, gt) : 0)));
       g.rotate((habla ? 0.012 : 0.004) * Math.sin(t * 1.9)); g.scale(k, k);
       g.drawImage(im, -iw / 2, -ih); g.restore();
+      if (gf) { g.save(); aire(g, gq, gf, gt, cx, H - alto * 0.97, iw * k, alto); g.restore(); }
       if (this.bg) { const v = g.createLinearGradient(0, H * 0.72, 0, H);  // para leer los subtítulos encima
         v.addColorStop(0, "rgba(3,6,10,0)"); v.addColorStop(1, "rgba(3,6,10,.88)"); g.fillStyle = v; g.fillRect(0, H * 0.72, W, H * 0.28); }
       return;
@@ -580,6 +653,7 @@ class Sphere {
     for (const s of this.stars) { s[0] += dt * this.k * 0.15 * s[2]; const rr = R * s[1], a = s[0];
       g.fillStyle = rgba(C, 0.25 + 0.45 * Math.abs(Math.sin(t * 2 + s[3] * 9)));
       g.beginPath(); g.arc(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 0.92, R * 0.006, 0, 7); g.fill(); }
+    if (gf) ojitos(g, cx, cy, R, gq, gf, gt);
   }
 }
 
@@ -640,7 +714,7 @@ async function poll() {
     sphere.state = d.estado; $("#callarbtn").classList.toggle("on", d.estado === "speaking"); $("#estado").textContent = (STATES[d.estado] || STATES.idle).txt;
     pintaNombre(d.nombre); pintaJuego(d.juego); if ($("#t-listas").classList.contains("on") && d.ultimo.at !== lastAt) cargaListas();
     if (d.color !== LOOK.color || d.acento !== LOOK.acento) applyColors(d.color, d.acento);
-    setImagen(d.imagen, bocaPend || d.boca);
+    setImagen(d.imagen, bocaPend || d.boca, d.ojos); ponGesto(d.gesto);
     if (d.ultimo.at !== lastAt) { lastAt = d.ultimo.at;
       $("#dijiste").textContent = d.ultimo.tu ? "«" + d.ultimo.tu + "»" : ""; $("#respuesta").textContent = d.ultimo.cacharro; }
     if (Date.now() / 1000 - d.ultimo.at > 90) { $("#dijiste").textContent = ""; $("#respuesta").textContent = ""; }
@@ -661,6 +735,13 @@ $("#juegobtn").onclick = async () => {
   $("#juegomsg").textContent = "Un momento…"; const on = !JUEGO.activo;
   try { await api("/api/cacharro/juego", { method: "POST", body: JSON.stringify({ on }) }); JUEGO = {}; } catch (e) { $("#juegomsg").textContent = "✗ " + e.message; }
 };
+$("#gestos").onchange = async (e) => {
+  try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ gestos: e.target.checked }) }); } catch { e.target.checked = !e.target.checked; }
+};
+document.querySelectorAll("#gestosb button").forEach((b) => b.onclick = async () => {
+  try { const d = await api("/api/cacharro/gesto", { method: "POST", body: JSON.stringify({ que: b.dataset.g }) }); GESTO.que = ""; ponGesto(d); $("#gestosmsg").textContent = ""; }
+  catch (e) { $("#gestosmsg").textContent = "✗ " + e.message; }
+});
 $("#juegoauto").onchange = async (e) => {
   try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ juego_auto: e.target.checked }) }); } catch { e.target.checked = !e.target.checked; }
 };
@@ -882,6 +963,8 @@ function pintaBoca() {
   const c = $("#bocac"), k = Math.min(1, 380 / Math.max(el.naturalWidth, el.naturalHeight));
   c.width = Math.round(el.naturalWidth * k); c.height = Math.round(el.naturalHeight * k);
   const g = c.getContext("2d"); g.drawImage(el, 0, 0, c.width, c.height);
+  for (let i = 0; i < IMG.ojos.length; i += 2) for (const [col, r] of [["#000", 5], [LOOK.color || "#00e5ff", 3.2]]) { // los ojos que ha encontrado
+    g.fillStyle = col; g.beginPath(); g.arc(IMG.ojos[i] * c.width, IMG.ojos[i + 1] * c.height, r, 0, 7); g.fill(); }
   if (!IMG.boca.length) return;
   const [x, y, w] = IMG.boca, rx = w * c.width / 2; $("#bocaw").value = w;
   for (const [col, lw] of [["#000", 5], [LOOK.color || "#00e5ff", 2.5]]) { g.strokeStyle = col; g.lineWidth = lw;
@@ -898,7 +981,7 @@ let bocaT; function ponBoca(b, ya) {
 }
 let IMGID = "";
 function pintaImagenes(d) {
-  clearTimeout(bocaT); bocaPend = null; IMGID = d.id; setImagen(d.imagen, d.boca); pintaBoca();
+  clearTimeout(bocaT); bocaPend = null; IMGID = d.id; setImagen(d.imagen, d.boca, d.ojos); pintaBoca();
   $("#fondo").checked = !!d.sin_fondo; $("#fondol").style.display = d.recortable ? "flex" : "none";
   $("#hist").innerHTML = "";
   $("#histmsg").textContent = d.historial.length ? "Pulsa una para ponerla otra vez, o ✕ para borrarla." : "Aquí se guardarán las imágenes que pongas.";
@@ -925,22 +1008,22 @@ function pintaEsquina(e, tam) {
 const ponPersonaje = async (d) => { try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify(d) }); } catch (e) { $("#imgmsg").textContent = "✗ " + e.message; } };
 document.querySelectorAll("#esq button").forEach((b) => b.onclick = () => { pintaEsquina(b.dataset.e); ponPersonaje({ personaje: b.dataset.e }); });
 $("#ptam").onchange = () => ponPersonaje({ personaje_tam: Number($("#ptam").value) });
-api("/api/cacharro/desktop").then((d) => pintaEsquina(d.personaje, d.personaje_tam)).catch(() => {});
+api("/api/cacharro/desktop").then((d) => { pintaEsquina(d.personaje, d.personaje_tam); $("#gestos").checked = d.gestos !== false; }).catch(() => {});
 $("#fondo").onchange = async () => { const q = $("#fondo").checked;
   if (!await conImagen("imagen/fondo", { quitar: q }, q ? "Fondo quitado." : "La imagen lleva otra vez su fondo.", "Un momento…")) $("#fondo").checked = !q; };
-$("#bocasi").onclick = () => conImagen("imagen/boca", { gemini: false }, "Boca encontrada. Arriba ves cómo habla.", "Buscando la boca…");
-$("#bocagem").onclick = () => conImagen("imagen/boca", { gemini: true }, "Gemini ha encontrado la boca. Arriba ves cómo habla.", "Preguntando a Gemini…");
+$("#bocasi").onclick = () => conImagen("imagen/boca", { gemini: false }, "Cara encontrada. Arriba ves cómo habla.", "Buscando la cara…");
+$("#bocagem").onclick = () => conImagen("imagen/boca", { gemini: true }, "Gemini ha encontrado la cara. Arriba ves cómo habla.", "Preguntando a Gemini…");
 async function ponImagen(f) {
   if (!f) return;
   if (!f.type.startsWith("image/")) { $("#imgmsg").textContent = "✗ Eso no es una imagen."; return; }
   if (f.size > 20e6) { $("#imgmsg").textContent = "✗ Esa imagen pesa más de 20 MB."; return; }
-  $("#imgmsg").textContent = "Quitando el fondo y buscando la boca…";
+  $("#imgmsg").textContent = "Quitando el fondo y buscando la cara…";
   try {
     const datos = await new Promise((ok, mal) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = () => mal(new Error("No puedo leer esa imagen")); r.readAsDataURL(f); });
     const d = await api("/api/cacharro/imagen", { method: "POST", body: JSON.stringify({ datos }) });
     pintaImagenes(d);
     $("#imgmsg").textContent = "✓ Imagen puesta" + (d.sin_fondo ? " y sin fondo" : d.recortable ? ", pero no he sabido quitarle el fondo" : "") + ". "
-      + (d.boca.length ? "He encontrado la boca: arriba ves cómo habla." : "No encuentro la boca: haz clic donde esté o prueba con Gemini.");
+      + (d.boca.length ? "He encontrado la cara: arriba ves cómo habla." : "No encuentro la boca: haz clic donde esté o prueba con Gemini.");
   } catch (e) { $("#imgmsg").textContent = "✗ " + e.message; }
 }
 $("#suelta").onclick = () => $("#imgfile").click();

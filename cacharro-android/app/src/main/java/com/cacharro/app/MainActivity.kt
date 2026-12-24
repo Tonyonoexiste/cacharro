@@ -52,6 +52,7 @@ class MainActivity : Activity() {
     private var talking = false
     private var asking = false
     private var tab = "esfera"
+    private var gestoAt = -1.0
     private var prov = "gemini"
     private var voces = listOf<String>()
     private var lastAt = 0.0
@@ -275,6 +276,7 @@ class MainActivity : Activity() {
                             Cacharro.setColors(this@MainActivity, c, a); applyColors(c, a)
                         }
                         aplicarImagen(d)
+                        reacciona(d)
                         d.optString("nombre").let { if (it.isNotBlank() && it != Cacharro.nombre(this@MainActivity)) { Cacharro.setNombre(this@MainActivity, it); pintaNombre() } }
                         val at = u?.optDouble("at", 0.0) ?: 0.0
                         if (u != null && at != lastAt) {
@@ -286,6 +288,22 @@ class MainActivity : Activity() {
             }
             ui.postDelayed(this, 2000)
         }
+    }
+
+    /** Lo que siente por lo último que le has dicho (se lo dice el PC). Al abrir la app no repite uno viejo. */
+    private fun reacciona(d: JSONObject) {
+        val o = d.optJSONArray("ojos")
+        val ojos = if (o != null && o.length() == 4) FloatArray(4) { o.getDouble(it).toFloat() } else floatArrayOf()
+        sphere.ojos = ojos; mini.ojos = ojos
+        val g = d.optJSONObject("gesto") ?: return
+        val at = g.optDouble("at", 0.0)
+        if (gestoAt >= 0 && at > gestoAt) { sphere.reacciona(g.optString("que")); mini.reacciona(g.optString("que")) }
+        gestoAt = at
+    }
+
+    /** Sin esperar a la próxima consulta: acaba de contestar. */
+    private fun miraGesto() = thread {
+        try { val d = Cacharro.estado(this); runOnUiThread { reacciona(d) } } catch (_: Exception) { }
     }
 
     private fun pintaNombre() {
@@ -384,10 +402,10 @@ class MainActivity : Activity() {
             orden("Has vuelto a la esfera. La imagen sigue en el historial", "imagen/quitar", JSONObject())
         }
         findViewById<Button>(R.id.bocaBuscar).setOnClickListener {
-            imgMsg("Buscando la boca…"); orden("Boca encontrada. Arriba ves cómo habla", "imagen/boca", JSONObject().put("gemini", false))
+            imgMsg("Buscando la cara…"); orden("Cara encontrada. Arriba ves cómo habla", "imagen/boca", JSONObject().put("gemini", false))
         }
         findViewById<Button>(R.id.bocaGemini).setOnClickListener {
-            imgMsg("Preguntando a Gemini…"); orden("Gemini ha encontrado la boca", "imagen/boca", JSONObject().put("gemini", true))
+            imgMsg("Preguntando a Gemini…"); orden("Gemini ha encontrado la cara", "imagen/boca", JSONObject().put("gemini", true))
         }
         findViewById<Switch>(R.id.fondoSw).setOnClickListener {
             val q = (it as Switch).isChecked
@@ -570,7 +588,7 @@ class MainActivity : Activity() {
     }
 
     private fun subirImagen(uri: Uri) {
-        imgMsg("Quitando el fondo y buscando la boca…")
+        imgMsg("Quitando el fondo y buscando la cara…")
         imagenEnPc({ d ->
             "Imagen puesta" + (if (d.optBoolean("sin_fondo")) " y sin fondo. " else ". ") +
                 if ((d.optJSONArray("boca")?.length() ?: 0) == 3) "He encontrado la boca" else "No encuentro la boca: tócala o prueba con Gemini"
@@ -853,6 +871,7 @@ class MainActivity : Activity() {
             asking = false
             Cacharro.log("🤖 ${Cacharro.nombre(this)}: $reply")
             runOnUiThread { showExchange(text, reply) }
+            miraGesto()
             if (speak) {
                 talking = true
                 runOnUiThread { render() }

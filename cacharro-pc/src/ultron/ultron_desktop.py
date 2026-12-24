@@ -49,7 +49,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import httpx
 import numpy as np
 
-from ultron import cacharro_censura, cacharro_juego, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
+from ultron import cacharro_censura, cacharro_gestos, cacharro_juego, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
 from ultron.core.paths import get_config_dir
 
 # Cacharro: the venv may live outside the code folder (e.g. %USERPROFILE%\.openjarvis\venv,
@@ -604,6 +604,7 @@ class Brain:
     def __init__(self, mouth: Mouth):
         self.mouth = mouth
         self.history: list[dict] = []
+        self.gesto = lambda: None  # called when an answer starts
 
     def ask(self, text: str, on_text=None) -> str:
         self.history.append({"role": "user", "content": text})
@@ -630,6 +631,8 @@ class Brain:
                 for delta in r.iter_text():
                     if gen != self.mouth.gen:  # interrupted
                         break
+                    if not full:  # the AI may have found a feeling in it
+                        self.gesto()
                     full += delta
                     pending += delta
                     # Cacharro: the first sentence at once (a fast start); after that whole
@@ -973,6 +976,8 @@ class Ears:
         # Cacharro: after a reply it only listens without "Cacharro" if the reply asked you
         # something ("¿A quién se lo mando?"); otherwise talk in the room isn't for it.
         self.app.answering = True
+        if self.app.s.get("gestos", True):  # at once; the AI is asked too, but it takes a second
+            self.app.pon_gesto(cacharro_gestos.de(text))
         try:
             full = self.app.brain.ask(text) or ""
             while self.app.mouth.speaking:  # until it has said all of it
@@ -1383,6 +1388,27 @@ class Widget:
             img = con
         cacharro_personaje.pintar(self.hwnd, img, *self.pos, self.op)
 
+    def _con_gesto(self, img, que: str, g: float, t: float):  # noqa: ANN001, ANN202
+        """Cacharro: the picture inside the ball, blushing. It sits as cacharro_imagen.frames puts it."""
+        s, S = self.app.s, self.SIZE
+        if getattr(self, "_medida", (None,))[0] != s["imagen"]:
+            from PIL import Image
+
+            from ultron import cacharro_imagen
+
+            w, h = Image.open(cacharro_imagen.ruta()).size
+            k = S * 0.84 * 0.98 / max(w, h)
+            self._medida = (s["imagen"], w * k, h * k)
+        _, w, h = self._medida
+        ox, oy = (S - w) / 2, (S - h) / 2
+        p = cacharro_gestos.puntos(w, h, list(s.get("boca") or []), s.get("ojos") or [])
+        if p:
+            p["ojos"] = [(x + ox, y + oy) for x, y in p["ojos"]]
+            p["mofletes"] = [(x + ox, y + oy) for x, y in p["mofletes"]]
+        out = cacharro_gestos.cara(img, p, que, g, t).copy()
+        cacharro_gestos.aire(out, que, g, t, S / 2, S * 0.2, w, S)
+        return out
+
     def _frame(self):
         if self.app.done:
             self.root.destroy()
@@ -1395,6 +1421,9 @@ class Widget:
             self.rotulo = self._rotulo(self.color_rotulo)
         state = self.app.state or "starting"
         visible = self.app.s.get("widget", True) and not self.app.juego.activo
+        que, desde = self.app.gesto
+        gt = time.time() - desde
+        gesto = (que, gt) if que and 0 <= gt < cacharro_gestos.DURA else None
         if visible and self.app.s.get("widget_auto"):
             # Cacharro: "solo al hablar": shown from "Cacharro" until the order is done,
             # then a moment more so it doesn't blink out mid-word.
@@ -1403,6 +1432,7 @@ class Widget:
                 state in ("hearing", "thinking", "speaking", "follow")
                 or self.app.answering
                 or self.app.mouth.speaking
+                or gesto
             ):
                 self._active_at = now
             visible = now - getattr(self, "_active_at", 0.0) < 1.5
@@ -1418,6 +1448,7 @@ class Widget:
             self.personaje.frame(
                 (s["imagen"], tuple(s.get("boca") or ()), s.get("personaje_tam", 0.4)) if lado else None,
                 lado, visible, state, nivel, (paleta(s.get("orb_color")) or ("", "#ff9a1e"))[1],
+                s.get("ojos"), gesto,
             )
         except Exception:
             log.exception("The character failed; back to the ball")
@@ -1447,6 +1478,9 @@ class Widget:
                         lv = abs(math.sin(self.tick * 0.45)) if self.app.mouth.busy else 0.0
                     i = min(len(frames) - 1, round(lv * (len(frames) - 1)))
                 self.ahora = frames[i]
+                if gesto:
+                    g = cacharro_gestos.fuerza(gt)
+                    self.ahora = self._con_gesto(self.ahora, que, g, gt) if s.get("imagen") else cacharro_gestos.ojitos(self.ahora, que, g, gt)
             self._pintar()
         self.root.after(500 if self.app.juego.activo and not self.shown else 40, self._frame)
 
@@ -1458,6 +1492,9 @@ class Widget:
 
 
 class UltronApp:
+    gesto: tuple[str, float] = ("", 0.0)  # Cacharro: the reaction it's showing and since when
+    _gesto_at = 0.0
+
     def _rgb_state(self, state: str) -> tuple[int, int, int]:
         pal = paleta(self.s.get("orb_color"))
         if pal is None or state in ("paused", "starting", "error"):
@@ -1504,6 +1541,7 @@ class UltronApp:
         self.s = load_settings()
         self.mouth = Mouth(self.s)
         self.brain = Brain(self.mouth)
+        self.brain.gesto = self._mira_gesto
         self.ears = Ears(self)
         self.hud_listening = False
         self.juego = cacharro_juego.Vigia()  # Cacharro: game mode
@@ -1575,6 +1613,8 @@ class UltronApp:
                     self.s["widget_auto"] = bool(c.get("bola_auto"))
                     self.s["widget_name"] = c.get("bola_nombre", True) is not False
                     self.s["boca"], self.s["imagen"] = c.get("boca") or [], c.get("imagen") or 0
+                    self.s["ojos"], self.s["gestos"] = c.get("ojos") or [], c.get("gestos", True)
+                    self._gesto_servidor(c.get("gesto") or {})
                     self.s["personaje"], self.s["personaje_tam"] = c.get("personaje", "derecha"), c.get("personaje_tam", 0.4)
                     if "bola" in c and bool(c["bola"]) != self.s.get("widget", True):
                         self.s["widget"] = bool(c["bola"])
@@ -1741,6 +1781,26 @@ class UltronApp:
         self.juego.pon(on)
         if self.juego.activo != antes:
             self._cambia_juego()
+
+    def pon_gesto(self, que: str) -> None:
+        """Cacharro: react now, unless it's already doing the same."""
+        if que and (que != self.gesto[0] or time.time() - self.gesto[1] > cacharro_gestos.DURA):
+            self.gesto = (que, time.time())
+
+    def _gesto_servidor(self, d: dict) -> None:
+        if d.get("at", 0) > self._gesto_at:  # told by the AI, the window or the phone
+            self._gesto_at = d["at"]
+            if time.time() - d["at"] < 4:
+                self.pon_gesto(d.get("que", ""))
+
+    def _mira_gesto(self) -> None:
+        def go() -> None:
+            try:
+                self._gesto_servidor(httpx.get(f"{API}/api/cacharro/gesto", timeout=3).json())
+            except Exception:
+                pass  # _events asks again
+
+        threading.Thread(target=go, daemon=True).start()
 
     def _cambia_juego(self) -> None:
         log.info("Game mode %s %s", "on" if self.juego.activo else "off", self.juego.nombre)

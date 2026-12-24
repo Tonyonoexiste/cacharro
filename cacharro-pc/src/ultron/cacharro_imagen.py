@@ -62,7 +62,7 @@ def _esquinas(img: Image.Image) -> Image.Image:
 
 
 # -- the history: <config>/cacharro-imagenes/<id>/ with original.png, imagen.png and datos.json ------
-# datos.json: boca (in fractions of imagen.png), sin_fondo, recortable (it came with a background)
+# datos.json: boca and ojos (in fractions of imagen.png), sin_fondo, recortable (it came with a background)
 # and caja, the part of the original that imagen.png shows. The picture in use is also copied to ruta().
 
 
@@ -103,6 +103,15 @@ def _a_recorte(boca: list, caja: list) -> list:
     return [round(v, 4) for v in b] if 0 <= b[0] <= 1 and 0 <= b[1] <= 1 else []
 
 
+def _mueve(ojos: list, de: list, a: list) -> list:
+    """The eyes, from fractions of one crop of the original to fractions of another."""
+    out = []
+    for i, v in enumerate(ojos):
+        o = de[i % 2] + v * (de[i % 2 + 2] - de[i % 2])
+        out.append(round((o - a[i % 2]) / (a[i % 2 + 2] - a[i % 2]), 4))
+    return out if all(0 <= v <= 1 for v in out) else []
+
+
 def _preparar(ident: str, d: dict, quitar: bool) -> bool:
     """Draw imagen.png with or without its background; False if it couldn't be removed."""
     from ultron import cacharro_recorte
@@ -121,6 +130,8 @@ def _preparar(ident: str, d: dict, quitar: bool) -> bool:
     elif orig.getchannel("A").getextrema()[0] >= 250:
         img = _esquinas(img)
     _guardar_png(img, carpeta() / ident / "imagen.png")
+    if d.get("ojos"):
+        d["ojos"] = _mueve(d["ojos"], d.get("caja") or [0, 0, 1, 1], caja)
     d.update(caja=caja, sin_fondo=cut is not None, boca=_a_recorte(boca, caja))
     _escribir(ident, d)
     return ok
@@ -137,7 +148,8 @@ def anadir(raw: bytes) -> tuple[str, dict]:
     try:
         _guardar_png(orig, p / "original.png")
         # the mouth is looked for in the original: the background helps the detector
-        d = {"recortable": cacharro_recorte.tiene_fondo(orig), "boca": cacharro_recorte.buscar_boca(orig) or [], "caja": [0, 0, 1, 1]}
+        boca, ojos = cacharro_recorte.buscar_cara(orig)
+        d = {"recortable": cacharro_recorte.tiene_fondo(orig), "boca": boca, "ojos": ojos, "caja": [0, 0, 1, 1]}
         _preparar(ident, d, True)
     except BaseException:
         shutil.rmtree(p, ignore_errors=True)
@@ -158,12 +170,25 @@ def boca_auto(ident: str, gemini: bool = False) -> dict:
     from ultron import cacharro_recorte
 
     orig = Image.open(_dir(ident) / "original.png").convert("RGBA")
-    b = (cacharro_recorte.boca_gemini if gemini else cacharro_recorte.buscar_boca)(orig)
+    b, ojos = (cacharro_recorte.cara_gemini if gemini else cacharro_recorte.buscar_cara)(orig)
     d = datos(ident)
-    b = _a_recorte(b or [], d["caja"])
+    b = _a_recorte(b, d["caja"])
     if not b:
         raise ValueError("No encuentro la boca en esa imagen. Haz clic donde esté.")
+    _escribir(ident, {**d, "ojos": _mueve(ojos, [0, 0, 1, 1], d["caja"])})
     return poner_boca(ident, b)
+
+
+def ojos(ident: str) -> list:
+    """Where its eyes are; looked for once in the pictures from before it had reactions."""
+    d = datos(ident)
+    if "ojos" not in d:
+        from ultron import cacharro_recorte
+
+        orig = Image.open(_dir(ident) / "original.png").convert("RGBA")
+        d["ojos"] = _mueve(cacharro_recorte.buscar_cara(orig)[1], [0, 0, 1, 1], d["caja"])
+        _escribir(ident, d)
+    return d["ojos"]
 
 
 def poner_boca(ident: str, boca: list[float]) -> dict:

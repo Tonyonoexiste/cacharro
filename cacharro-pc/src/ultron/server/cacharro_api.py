@@ -11,6 +11,7 @@ POST /api/cacharro/listas {"accion": "anadir"|"marcar"|"quitar"|"limpiar", …}
 POST /api/cacharro/rutinas {"accion": "guardar"|"borrar", "frase", "pasos"}
 GET  /api/cacharro/luces       the Legrand lights, their timetable and the sign-in state
 POST /api/cacharro/luces {"accion": "conectar"|"desconectar"|"poner"|"horario"|"borrar_horario", …}
+POST /api/cacharro/gesto {"que"}  show a reaction now, to see it (GET: the last one)
 POST /api/cacharro/callar      stop talking on the PC (GET: when it was last asked)
 POST /api/cacharro/voces {"nombre","datos": base64}  add an audio of the user's as a voice
 POST /api/cacharro/voces/borrar {"voz"}
@@ -61,7 +62,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from ultron import cacharro_censura, cacharro_voz_local
+from ultron import cacharro_censura, cacharro_gestos, cacharro_voz_local
 from ultron.server import cacharro_extras
 
 logger = logging.getLogger(__name__)
@@ -76,14 +77,15 @@ _LOOK_LOCK = threading.Lock()  # cacharro.json and the pictures: read, change, w
 _LISTEN = {"at": 0.0}
 _APAGAR = {"at": 0.0}
 _CALLAR = {"at": 0.0}
+_GESTO: dict[str, Any] = {"que": "", "at": 0.0}
 _EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
 _LOG: list[dict[str, Any]] = []
 
 DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True,
-            "imagen": 0, "imagen_id": "", "boca": [],
+            "imagen": 0, "imagen_id": "", "boca": [], "ojos": None, "gestos": True,
             "personaje": "derecha", "personaje_tam": 0.4, "nombre": "Cacharro", "censura": None, "juego_auto": True}
 # imagen: changes whenever the picture does (0 = the sphere); imagen_id: which one of the history;
-# boca: [x, y, width], 0..1; personaje: the corner of the desktop the picture leans out of
+# boca: [x, y, width], 0..1; ojos: [x, y, x, y] (None = not looked for yet); gestos: it reacts to what it's told; personaje: the corner of the desktop the picture leans out of
 # ("derecha", "izquierda" or "" = inside the ball); personaje_tam: its height, part of the screen's
 VOCES = {
     "es-ES-AlvaroNeural": "Álvaro (España)",
@@ -283,6 +285,31 @@ def registrar(quien: str, tu: str, cacharro: str) -> None:
     del _LOG[:-60]
 
 
+def gesto(que: str) -> None:
+    """React: every sphere and character shows it for a few seconds."""
+    if que in cacharro_gestos.GESTOS and look()["gestos"]:
+        _GESTO.update(que=que, at=time.time())
+
+
+class _Gesto(BaseModel):
+    que: str = Field(max_length=12)
+
+
+@router.post("/api/cacharro/gesto")
+def probar_gesto(req: _Gesto, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    if req.que not in cacharro_gestos.GESTOS:
+        raise HTTPException(400, "Esa reacción no existe.")
+    _GESTO.update(que=req.que, at=time.time())
+    return _GESTO
+
+
+@router.get("/api/cacharro/gesto")
+def ver_gesto(request: Request) -> dict[str, Any]:
+    _guard(request)
+    return _GESTO
+
+
 @router.post("/api/chat")
 def chat(req: _Chat, request: Request) -> dict[str, str]:
     _guard(request, json_body=True)
@@ -322,6 +349,8 @@ def estado(request: Request) -> dict[str, Any]:
         "acento": lk["acento"],
         "imagen": lk["imagen"],
         "boca": lk["boca"],
+        "ojos": lk["ojos"] or [],
+        "gesto": _GESTO,
         "nombre": lk["nombre"],
         "juego": cacharro_extras.JUEGO,
         "version": int((APP_DIR / "index.html").stat().st_mtime),  # the open window reloads when it changes
@@ -448,7 +477,10 @@ def apagar(request: Request) -> dict[str, bool]:
 @router.get("/api/cacharro/desktop")
 def desktop(request: Request) -> dict[str, Any]:
     _guard(request)
-    return {**look(), "escuchar_at": _LISTEN["at"], "apagar_at": _APAGAR["at"], "juego": cacharro_extras.JUEGO}
+    lk = look()
+    if lk["imagen_id"] and lk["ojos"] is None:  # a picture from before: find its eyes, once
+        threading.Thread(target=_busca_ojos, daemon=True).start()
+    return {**lk, "gesto": _GESTO, "escuchar_at": _LISTEN["at"], "apagar_at": _APAGAR["at"], "juego": cacharro_extras.JUEGO}
 
 
 # -- game mode, lists and routines ---------------------------------------------------------------
@@ -647,11 +679,25 @@ def _rescatar() -> None:
         _save_look(lk)
 
 
+def _busca_ojos() -> None:
+    from ultron import cacharro_imagen
+
+    with _LOOK_LOCK:
+        lk = look()
+        if lk["imagen_id"] and lk["ojos"] is None:
+            try:
+                ojos = cacharro_imagen.ojos(lk["imagen_id"])
+            except Exception:
+                logger.warning("Couldn't look for the character's eyes", exc_info=True)
+                ojos = []
+            _save_look({**lk, "ojos": ojos})
+
+
 def _imagen_estado() -> dict[str, Any]:
     from ultron import cacharro_imagen
 
     lk = look()
-    out = {"imagen": lk["imagen"], "id": lk["imagen_id"], "boca": lk["boca"], "historial": cacharro_imagen.historial()}
+    out = {"imagen": lk["imagen"], "id": lk["imagen_id"], "boca": lk["boca"], "ojos": lk["ojos"] or [], "historial": cacharro_imagen.historial()}
     if lk["imagen_id"]:
         try:
             d = cacharro_imagen.datos(lk["imagen_id"])
@@ -666,7 +712,7 @@ def _usar(ident: str) -> dict[str, Any]:
 
     d = cacharro_imagen.usar(ident)
     # always a new number, so every app fetches the picture again
-    _save_look({**look(), "imagen": time.time_ns() // 1_000_000, "imagen_id": ident, "boca": d["boca"]})
+    _save_look({**look(), "imagen": time.time_ns() // 1_000_000, "imagen_id": ident, "boca": d["boca"], "ojos": cacharro_imagen.ojos(ident)})
     return _imagen_estado()
 
 
@@ -701,7 +747,7 @@ def quitar_imagen(request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
     with _LOOK_LOCK:
         _rescatar()
-        _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": []})
+        _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": [], "ojos": None})
         return _imagen_estado()
 
 
@@ -763,7 +809,7 @@ def borrar_imagen(req: _ImagenId, request: Request) -> dict[str, Any]:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         if look()["imagen_id"] == req.id:  # it was the one showing: back to the sphere
-            _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": []})
+            _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": [], "ojos": None})
             cacharro_imagen.ruta().unlink(missing_ok=True)
         return _imagen_estado()
 
@@ -822,6 +868,7 @@ class _Ajustes(BaseModel):
     boca: list[float] | None = Field(None, max_length=3)  # the picture's mouth; [] = none
     personaje: str | None = Field(None, pattern="^(derecha|izquierda|)$")
     personaje_tam: float | None = Field(None, ge=0.15, le=0.8)
+    gestos: bool | None = None
     juego_auto: bool | None = None  # game mode by itself when a game opens
     censura: str | None = Field(None, max_length=5000)  # words it never says, with commas
     nombre: str | None = Field(None, max_length=60)  # what you call it; "" = Cacharro again
@@ -895,6 +942,8 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
             lk["bola"] = req.bola
         if req.bola_auto is not None:
             lk["bola_auto"] = req.bola_auto
+        if req.gestos is not None:
+            lk["gestos"] = req.gestos
         if req.juego_auto is not None:
             lk["juego_auto"] = req.juego_auto
         if req.bola_nombre is not None:

@@ -24,7 +24,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ultron import cacharro_nombre, cacharro_pantalla
+from ultron import cacharro_gestos, cacharro_nombre, cacharro_pantalla
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -1634,12 +1634,16 @@ def reply_stream(conv: str, messages: list[dict[str, Any]]):
 def reply_events(conv: str, messages: list[dict[str, Any]]):
     """_reply_events without the blocked words: an order with one is refused, an answer masked."""
     from ultron import cacharro_censura
+    from ultron.server.cacharro_api import gesto
 
     last = next((m.get("content") for m in reversed(messages) if m.get("role") == "user"), "")
     if isinstance(last, str) and cacharro_censura.hay(last):
         yield cacharro_censura.NO
         return
-    yield from cacharro_censura.filtra(_reply_events(conv, messages))
+    ya = cacharro_gestos.de(last) if isinstance(last, str) else ""  # Cacharro: a compliment makes it blush…
+    if ya:
+        gesto(ya)
+    yield from cacharro_censura.filtra(cacharro_gestos.filtra(_reply_events(conv, messages), lambda g: ya or gesto(g)))
 
 
 def _reply_events(conv: str, messages: list[dict[str, Any]]):
@@ -1768,7 +1772,8 @@ def _reply_events(conv: str, messages: list[dict[str, Any]]):
                 if live and "page open in the user's" in live
                 else "desktop_elements first to see the screen"
             )
-            + "); never say it's done without a tool doing it.",
+            + "); never say it's done without a tool doing it."
+            + ("" if conv.endswith("·rutina") else cacharro_gestos.PARA_LA_IA),
         }
     )
     nudged = shown = checked = False
