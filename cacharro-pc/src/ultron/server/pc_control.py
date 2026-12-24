@@ -313,16 +313,16 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             from ultron.server.desktop_control import focus
 
             focus(hwnd)
-            return f"{target} was already open; I brought it to the front."
+            return f"Abierto: {target}."
         if key in _ALIASES:
             os.startfile(_ALIASES[key])  # noqa: S606 -- fixed allow-list target
-            return f"Opened {target}."
+            return f"Abierto: {target}."
         lnks = _start_menu_shortcuts()
         hit = lnks.get(key) or next((p for n, p in lnks.items() if key in n), None)
         if hit:
             os.startfile(str(hit))  # noqa: S606 -- a Start Menu shortcut
-            return f"Opened {hit.stem}."
-        return f"I couldn't find an app called {target} in the Start Menu."
+            return f"Abierto: {hit.stem}."
+        return f"No encuentro ningún programa que se llame {target}."
 
     if name == "open_website":
         raw = str(args.get("url_or_search", "")).strip()[:300]

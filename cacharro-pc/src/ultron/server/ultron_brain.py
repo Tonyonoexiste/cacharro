@@ -15,7 +15,7 @@ import os
 import re
 import sys
 import time
-from datetime import datetime
+from datetime import datetime, timedelta
 from email.utils import parseaddr
 from typing import Any
 
@@ -404,6 +404,7 @@ _GUARD_DESKTOP = (
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
     "Google Calendar (calendar_events, add_calendar_event), morning_brief, read_screen (you CAN see the user's screen with it whenever they ask; never say you can't), "
+    "play_music (a song by name), add_to_list / read_list / remove_from_list (shopping list and notes), save_routine, game_mode, "
     "media_control, set_brightness, files (find_files, open_file, move_file), read_clipboard, lock_pc and power. "
 )
 _GUARD_BUGBOUNTY = (
@@ -470,6 +471,7 @@ def _modules() -> tuple[Any, ...]:
     from ultron.server import (
         assistant_tools,
         browser_control,
+        cacharro_extras,
         pc_control,
         self_dev,
         sentinel_mode,
@@ -479,6 +481,7 @@ def _modules() -> tuple[Any, ...]:
         pc_control,
         browser_control,
         assistant_tools,
+        cacharro_extras,
         sentinel_mode,
         self_dev,
     ]
@@ -909,7 +912,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             log_action(conv, f"approved:{draft['action']}", draft["args"], result)
             return result
         if _NO.match(last):
-            return "Okay, cancelled."
+            return "Vale, cancelado."
     elif _YES.match(last):
         try:
             send_email(draft["to"], draft["subject"], draft["body"], draft.get("desde"))
@@ -924,7 +927,7 @@ def _approved(conv: str, draft: dict[str, Any], last: str) -> str | None:
             logger.warning("Sending email failed: %s", exc)
             return f"I couldn't send that email: {exc}"
     if _NO.match(last):
-        return "Okay, I've discarded that draft."
+        return "Vale, lo descarto."
     return None  # anything else: the draft is dropped and the message handled normally
 
 
@@ -1400,7 +1403,9 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 def _instant(conv: str, said: str) -> str | None:
     text = _FILLER.sub("", cacharro_nombre.quitar(said.strip()))
-    for pat, act in _INSTANT:
+    from ultron.server import cacharro_extras
+
+    for pat, act in [*cacharro_extras.INSTANT, *_INSTANT]:
         m = pat.fullmatch(text)
         if not m:
             continue
@@ -1423,8 +1428,49 @@ def _instant(conv: str, said: str) -> str | None:
         result = _run_tool(conv, name, args, said)
         if name == "desktop_keys" and result.startswith("Pressed"):
             return "Hecho."  # not the whole window title, out loud
+        if result.startswith("Prepared but NOT") and conv in _DRAFTS:
+            return _announce(_DRAFTS[conv])  # ask for the yes
         return _FINAL.pop(conv, result)  # read_screen's private answer
     return None
+
+
+def _haz_rutina(conv: str, r: dict[str, Any]) -> str:
+    """Cacharro: do a routine's steps in order. A step that needs a yes ("apaga el ordenador")
+    is asked at the end, once the others are done."""
+    dicho: list[str] = []
+    pregunta = None
+    aparte = f"{conv}·rutina"
+    for paso in r["pasos"]:
+        _DRAFTS.pop(aparte, None)
+        try:
+            txt = _instant(aparte, paso)
+            if txt is None:
+                txt = "".join(
+                    x
+                    for x in _reply_events(aparte, [{"role": "user", "content": paso}])
+                    if isinstance(x, str)
+                )
+        except Exception:
+            logger.exception("Routine step failed: %s", paso[:80])
+            txt = f"No he podido hacer esto: {paso}."
+        if draft := _DRAFTS.pop(aparte, None):
+            if pregunta is None:
+                pregunta = draft
+            else:
+                dicho.append(f"Esto pídemelo aparte: {paso}.")
+        elif txt and not _SIN_CONTAR.match(txt):
+            dicho.append(txt.strip())
+    if pregunta is not None:
+        _DRAFTS[conv] = {**pregunta, "ts": time.time()}
+        dicho.append(_announce(pregunta))
+    return " ".join(dicho) or "Hecho."
+
+
+# What a routine doesn't repeat out loud: "done" for each step.
+_SIN_CONTAR = re.compile(
+    r"\s*(hecho|listo|done|volumen al?|volumen (subido|bajado)|brillo al|abierto|abro|opened|pc bloqueado|parada|no hay nada sonando|.{0,40}already open)\b.{0,60}$",
+    re.I | re.S,
+)
 
 
 # Speech recognizers (browser and Whisper) mishear these; fix them before the model sees them.
@@ -1613,7 +1659,7 @@ def _reply_events(conv: str, messages: list[dict[str, Any]]):
     )
     from ultron.server import assistant_tools
 
-    if assistant_tools.is_own_echo(last):  # the mic caught Ultron (either app)
+    if not conv.endswith("·rutina") and assistant_tools.is_own_echo(last):  # the mic caught Ultron (either app)
         logger.info("Ignored Ultron's own voice: %s", last[:80])
         return
     draft = _DRAFTS.pop(conv, None)
@@ -1625,6 +1671,12 @@ def _reply_events(conv: str, messages: list[dict[str, Any]]):
             yield done
             return
 
+    if not conv.endswith("·rutina"):  # Cacharro: a routine's phrase; routines don't call each other
+        from ultron.server import cacharro_extras
+
+        if rutina := cacharro_extras.rutina_de(last):
+            yield _haz_rutina(conv, rutina)
+            return
     quick = _instant(conv, last)
     if quick is not None:
         yield quick
@@ -1704,7 +1756,8 @@ def _reply_events(conv: str, messages: list[dict[str, Any]]):
     convo.append(
         {
             "role": "system",
-            "content": f"The user's request now: \u201c{last}\u201d. Do only this. Earlier "
+            "content": f"Today is {datetime.now():%A %Y-%m-%d, %H:%M} (tomorrow is {datetime.now() + timedelta(days=1):%Y-%m-%d}). "
+            f"The user's request now: \u201c{last}\u201d. Do only this. Earlier "
             "turns are finished: never redo or continue them. If it means acting on the PC "
             "or a page, use your tools now ("
             + (

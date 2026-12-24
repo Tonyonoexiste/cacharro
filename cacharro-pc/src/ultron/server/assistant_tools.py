@@ -488,6 +488,8 @@ def read_screen(question: str) -> str:
     return mirar(question)
 
 
+_POWER_ES = {"sleep": "suspender", "restart": "reiniciar", "shut down": "apagar"}
+
 # -- media / input -------------------------------------------------------------------
 _VK = {
     "play_pause": 0xB3,
@@ -914,13 +916,13 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             level = max(0, min(int(args.get("level") or 0), 100))
             _tap(_VK["volume_down"], 50)  # to 0, then up in 2% steps
             _tap(_VK["volume_up"], round(level / 2))
-            return f"Volume set to about {level}%."
+            return f"Volumen al {level} %."
         if action in ("volume_up", "volume_down"):
             _tap(_VK[action], 5)
-            return f"Volume {'up' if action.endswith('up') else 'down'} 10%."
+            return f"Volumen {'subido' if action.endswith('up') else 'bajado'}."
         if action in _VK:
             _tap(_VK[action])
-            return f"Done: {action.replace('_', ' ')}."
+            return "Hecho."
         return f"Unknown media action {action}."
 
     if name == "set_brightness":
@@ -939,9 +941,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         return (
-            f"Brightness set to {level}%."
+            f"Brillo al {level} %."
             if r.returncode == 0
-            else "This screen doesn't allow brightness control."
+            else "Esta pantalla no deja cambiar el brillo desde el ordenador."
         )
 
     if name == "find_files":
@@ -1004,7 +1006,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
     if name == "lock_pc":
         ctypes.windll.user32.LockWorkStation()
-        return "PC locked."
+        return "PC bloqueado."
 
     if name == "power":
         action = str(args.get("action", "")).lower().strip()
@@ -1016,7 +1018,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         if action not in ("sleep", "restart", "shut down"):
             return "I can sleep, restart or shut down the PC."
         return {
-            "confirm": f"I'm about to {action} the PC. Unsaved work may be lost. Say yes to {action}, or cancel.",
+            "confirm": f"Voy a {_POWER_ES[action]} el ordenador. Lo que no hayas guardado se puede perder. ¿Lo hago? Di sí o cancela.",
             "action": "power",
             "args": {"action": action},
         }
@@ -1044,9 +1046,9 @@ def execute(action: str, args: dict[str, Any]) -> str:
         }[args["action"]]
         subprocess.Popen(cmd, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return (
-            f"Okay, {args['action']} in 5 seconds."
+            f"Vale, voy a {_POWER_ES[args['action']]} el ordenador en 5 segundos."
             if args["action"] != "sleep"
-            else "Going to sleep."
+            else "Lo pongo a dormir."
         )
     if action.startswith("cal_"):
         from ultron.server import calendario

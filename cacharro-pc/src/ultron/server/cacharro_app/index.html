@@ -9,7 +9,7 @@
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
     font: 15px/1.45 "Segoe UI", system-ui, sans-serif; overflow: hidden; }
-  button, input, select { font: inherit; color: inherit; }
+  button, input, select, textarea { font: inherit; color: inherit; }
 
   /* ---- pestañas a la izquierda (se esconden para dejar solo la esfera) ---- */
   #rail { position: fixed; inset: 0 auto 0 0; width: 96px; z-index: 5; display: flex; flex-direction: column;
@@ -32,6 +32,15 @@
   body:not(.tab-esfera) main { left: 96px; }
   .tab { position: absolute; inset: 0; display: none; }
   .tab.on { display: block; }
+
+  .lista { margin-top: 12px; }
+  .lista > div { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
+  .lista > div > :first-child { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--text); font-size: 15px; }
+  .lista label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
+  .lista input { width: auto; }
+  .lista .hecho label { text-decoration: line-through; opacity: .55; }
+  #rutf { margin-top: 14px; }
+  textarea { width: 100%; font: inherit; resize: vertical; }
 
   /* ---- esfera ---- */
   #t-esfera canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: pointer; }
@@ -72,9 +81,9 @@
   .card { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px 20px;
     margin-bottom: 16px; max-width: 720px; }
   label { display: block; color: var(--dim); font-size: 13px; margin: 10px 0 5px; }
-  input[type=text], input[type=password], input[type=email], select { width: 100%; padding: 9px 12px;
+  textarea, input[type=text], input[type=password], input[type=email], select { width: 100%; padding: 9px 12px;
     background: #060a0e; border: 1px solid var(--line); border-radius: 9px; outline: none; }
-  input:focus, select:focus { border-color: var(--c); }
+  textarea:focus, input:focus, select:focus { border-color: var(--c); }
   .row { display: flex; gap: 10px; align-items: center; }
   .btn { padding: 9px 16px; border-radius: 9px; border: 1px solid var(--line); background: #ffffff0a; cursor: pointer; }
   .btn.p { background: var(--c); color: #001014; border-color: var(--c); font-weight: 600; }
@@ -128,6 +137,7 @@
   <div class="logo"></div>
   <button data-tab="esfera" class="on"><span>◉</span>Esfera</button>
   <button data-tab="chat"><span>💬</span>Chat</button>
+  <button data-tab="listas"><span>📝</span>Listas</button>
   <button data-tab="color"><span>🎨</span>Personalización</button>
   <button data-tab="ajustes"><span>⚙️</span>Ajustes</button>
   <button data-tab="movil"><span>📱</span>Móvil</button>
@@ -209,8 +219,44 @@
     </div>
   </div></section>
 
+  <section class="tab" id="t-listas"><div class="page">
+    <h1>Listas y rutinas</h1>
+    <div class="card">
+      <h2>Lista de la compra</h2>
+      <form class="row" id="compraf"><input type="text" id="comprain" maxlength="300" autocomplete="off" placeholder="leche, huevos y pan" aria-label="Añadir a la compra" style="flex:1"> <button class="btn p">Añadir</button></form>
+      <div class="lista" id="compra"></div>
+      <div class="row"><button class="btn" id="limpia" type="button" hidden>Quitar lo ya comprado</button></div>
+      <p class="hint">Por voz: «<span class="nom">Cacharro</span>, apunta leche», «¿qué hay en la lista de la compra?», «quita el pan de la lista».</p>
+    </div>
+    <div class="card">
+      <h2>Notas</h2>
+      <form class="row" id="notaf"><input type="text" id="notain" maxlength="500" autocomplete="off" placeholder="Escribe una nota" aria-label="Nota nueva" style="flex:1"> <button class="btn p">Guardar</button></form>
+      <div class="lista" id="notas"></div>
+      <p class="hint">Por voz: «apunta una nota: el fontanero viene el martes», «léeme mis notas».</p>
+    </div>
+    <div class="card">
+      <h2>Rutinas</h2>
+      <p class="hint">Dices una frase y hace varias cosas seguidas.</p>
+      <div class="lista" id="rutinas"></div>
+      <form id="rutf">
+        <label for="rfrase">Cuando diga…</label><input type="text" id="rfrase" maxlength="60" autocomplete="off" placeholder="me voy a dormir">
+        <label for="rpasos">Haz esto (una cosa en cada línea)</label><textarea id="rpasos" rows="4" placeholder="para la música&#10;pon el volumen al 20&#10;apaga el ordenador"></textarea>
+        <div class="row"><button class="btn p" id="rguarda">Guardar rutina</button><button class="btn" id="rdeja" type="button" hidden>Cancelar</button></div>
+      </form>
+      <p class="hint">Escribe cada cosa como se la dirías. Apagar el ordenador siempre te lo pregunta antes.</p>
+    </div>
+    <p class="hint err" id="listamsg" role="status"></p>
+  </div></section>
+
   <section class="tab" id="t-ajustes"><div class="page">
     <h1>Ajustes</h1>
+    <div class="card">
+      <h2>Modo juego</h2>
+      <div class="hint">Suelta la tarjeta gráfica y esconde la bola para que el juego vaya como si <span class="nom">Cacharro</span> no estuviera. Te sigue oyendo, aunque entiende algo peor.</div>
+      <label style="display:flex;gap:10px;align-items:center;cursor:pointer"><input type="checkbox" id="juegoauto" style="width:auto"> Ponerlo solo al abrir un juego y quitarlo al cerrarlo</label>
+      <div class="row"><button class="btn" id="juegobtn" type="button">Poner ahora</button><span id="juegomsg" class="hint" role="status"></span></div>
+      <div class="hint">Por voz: «modo juego» y «quita el modo juego».</div>
+    </div>
     <div class="card">
       <h2>Cerebro (IA)</h2>
       <div class="seg" id="prov"><button data-p="gemini">Google Gemini</button><button data-p="nvidia">NVIDIA</button></div>
@@ -510,6 +556,7 @@ function tab(name) {
   document.body.className = "tab-" + name;
   if (name === "chat") loadChat();
   if (name === "ajustes" || name === "movil") loadAjustes();
+  if (name === "listas") cargaListas();
   if (name === "color") api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
   if (name === "color") { mini.state = "speaking"; api("/api/cacharro/imagenes").then(pintaImagenes).catch(() => {}); }
 }
@@ -543,7 +590,7 @@ async function poll() {
     if (version && d.version !== version && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) { location.hash = document.querySelector(".tab.on").id.slice(2); location.reload(); return; }
     version = version || d.version;
     sphere.state = d.estado; $("#callarbtn").classList.toggle("on", d.estado === "speaking"); $("#estado").textContent = (STATES[d.estado] || STATES.idle).txt;
-    pintaNombre(d.nombre);
+    pintaNombre(d.nombre); pintaJuego(d.juego); if ($("#t-listas").classList.contains("on") && d.ultimo.at !== lastAt) cargaListas();
     if (d.color !== LOOK.color || d.acento !== LOOK.acento) applyColors(d.color, d.acento);
     setImagen(d.imagen, bocaPend || d.boca);
     if (d.ultimo.at !== lastAt) { lastAt = d.ultimo.at;
@@ -554,6 +601,57 @@ async function poll() {
 setInterval(poll, 700); poll(); document.addEventListener("visibilitychange", poll);
 // tras actualizarse, vuelve a la pestaña en la que estabas
 addEventListener("load", () => { const h = location.hash.slice(1); if (h && document.getElementById("t-" + h)) { history.replaceState(null, "", location.pathname); tab(h); } });
+
+// modo juego
+let JUEGO = {};
+function pintaJuego(j) {
+  if (!j || (j.activo === JUEGO.activo && j.nombre === JUEGO.nombre)) return; JUEGO = j;
+  $("#juegobtn").textContent = j.activo ? "Quitar ahora" : "Poner ahora";
+  $("#juegomsg").textContent = j.activo ? "🎮 Puesto" + (j.nombre ? " por " + j.nombre : "") : "";
+}
+$("#juegobtn").onclick = async () => {
+  $("#juegomsg").textContent = "Un momento…"; const on = !JUEGO.activo;
+  try { await api("/api/cacharro/juego", { method: "POST", body: JSON.stringify({ on }) }); JUEGO = {}; } catch (e) { $("#juegomsg").textContent = "✗ " + e.message; }
+};
+$("#juegoauto").onchange = async (e) => {
+  try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ juego_auto: e.target.checked }) }); } catch { e.target.checked = !e.target.checked; }
+};
+
+// listas y rutinas
+let EDITA = "";
+async function cambia(ruta, datos) {
+  $("#listamsg").textContent = "";
+  try { pintaListas(await api("/api/cacharro/" + ruta, { method: "POST", body: JSON.stringify(datos) })); return true; }
+  catch (e) { $("#listamsg").textContent = "✗ " + e.message; return false; }
+}
+function fila(texto, quitar, marca) {
+  const d = document.createElement("div"), t = document.createElement(marca ? "label" : "span"), x = document.createElement("button");
+  if (marca) { const c = document.createElement("input"); c.type = "checkbox"; c.checked = marca.hecho; c.onchange = () => marca.fn(c.checked); t.append(c); d.classList.toggle("hecho", marca.hecho); }
+  t.append(texto); x.textContent = "✕"; x.type = "button"; x.className = "btn"; x.title = "Quitar"; x.setAttribute("aria-label", "Quitar " + texto); x.onclick = quitar;
+  d.append(t, x); return d;
+}
+function pintaListas(d) {
+  const vacio = (t) => Object.assign(document.createElement("p"), { className: "hint", textContent: t });
+  const pon = (id, xs, nada) => $(id).replaceChildren(...(xs.length ? xs : [vacio(nada)]));
+  pon("#compra", d.compra.map((c) => fila(c.texto, () => cambia("listas", { accion: "quitar", id: c.id }), { hecho: c.hecho, fn: (h) => cambia("listas", { accion: "marcar", id: c.id, hecho: h }) })), "No hay nada apuntado.");
+  $("#limpia").hidden = !d.compra.some((c) => c.hecho);
+  pon("#notas", d.notas.map((c) => fila(c.texto, () => cambia("listas", { accion: "quitar", id: c.id }))), "Todavía no hay notas.");
+  pon("#rutinas", d.rutinas.map((r) => {
+    const f = fila("«" + r.frase + "» → " + r.pasos.join(" · "), () => confirm("¿Borrar la rutina «" + r.frase + "»?") && cambia("rutinas", { accion: "borrar", frase: r.frase }));
+    const e = document.createElement("button"); e.className = "btn"; e.type = "button"; e.textContent = "Cambiar";
+    e.onclick = () => { EDITA = r.frase; $("#rfrase").value = r.frase; $("#rpasos").value = r.pasos.join("\n"); $("#rdeja").hidden = false; $("#rfrase").focus(); };
+    f.insertBefore(e, f.lastChild); return f;
+  }), "Todavía no hay rutinas.");
+}
+async function cargaListas() { try { pintaListas(await api("/api/cacharro/listas")); } catch (e) { $("#listamsg").textContent = "✗ " + e.message; } }
+$("#compraf").onsubmit = async (e) => { e.preventDefault(); const t = $("#comprain").value.trim(); if (t && await cambia("listas", { accion: "anadir", lista: "compra", texto: t })) $("#comprain").value = ""; };
+$("#notaf").onsubmit = async (e) => { e.preventDefault(); const t = $("#notain").value.trim(); if (t && await cambia("listas", { accion: "anadir", lista: "notas", texto: t })) $("#notain").value = ""; };
+$("#limpia").onclick = () => cambia("listas", { accion: "limpiar", lista: "compra" });
+$("#rdeja").onclick = () => { EDITA = ""; $("#rutf").reset(); $("#rdeja").hidden = true; };
+$("#rutf").onsubmit = async (e) => {
+  e.preventDefault();
+  if (await cambia("rutinas", { accion: "guardar", frase: $("#rfrase").value, antes: EDITA, pasos: $("#rpasos").value.split("\n").map((p) => p.trim()).filter(Boolean).slice(0, 10) })) $("#rdeja").onclick();
+};
 
 // chat
 function bubble(quien, texto, de) {
@@ -778,6 +876,7 @@ async function loadAjustes() {
   pintaCals(AJ.calendarios, AJ.google_id);
   pintaIds(AJ.google_id, AJ.outlook_id);
   $("#voz").innerHTML = Object.entries(AJ.voces).map(([k, v]) => `<option value="${k}">${v}</option>`).join("");
+  $("#juegoauto").checked = AJ.juego_auto !== false;
   pintaVoces(); $("#censura").value = AJ.censura; $("#voz").value = AJ.voz; $("#fx").value = AJ.fx; $("#fxv").textContent = Number(AJ.fx).toFixed(1);
   if (AJ.movil) { $("#clave").textContent = AJ.movil.clave;
     $("#dirs").innerHTML = AJ.movil.direcciones.map((d) => `<div><code>${d.dir}</code> <span class="hint">${d.tipo}</span></div>`).join("") || "<span class='hint'>No encuentro la IP de este PC</span>"; }

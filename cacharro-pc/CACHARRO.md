@@ -24,10 +24,10 @@ Sigue teniendo todo lo de OpenUltron: reconoce solo **tu voz** (di "aprende mi v
 
 **En el PC**, al arrancar se abre la ventana de Cacharro con solo la esfera: anillo de marcas, arcos que giran, una esfera de alambre en 3D y un núcleo que late. Late cuando habla, se acelera y cambia al color de acento cuando piensa, y debajo salen lo que has dicho y lo que contesta.
 - Clic en la esfera: te escucha sin decir «oye cacharro».
-- Lleva el ratón al borde izquierdo (o pulsa ☰) para ver las pestañas: **Esfera, Chat** (escribirle), **Personalización** (color, tu personaje y lo que sale en el escritorio), **Ajustes** (Gemini o NVIDIA y sus claves, correos, voz, Telegram) y **Móvil** (dirección y clave para la app).
+- Lleva el ratón al borde izquierdo (o pulsa ☰) para ver las pestañas: **Esfera, Chat** (escribirle), **Listas** (compra, notas y rutinas), **Personalización** (color, tu personaje y lo que sale en el escritorio), **Ajustes** (Gemini o NVIDIA y sus claves, correos, voz, Telegram) y **Móvil** (dirección y clave para la app).
 - Además hay una bola flotante pequeña con la misma esfera, siempre encima de las ventanas (se oculta con clic derecho).
 
-**En el móvil**, la app abre directamente en la esfera (tócala para hablar) y arriba tiene las pestañas **Esfera, Chat, Personalización y Ajustes**. Desde Ajustes puedes cambiar la IA, las claves, los correos y la voz del PC.
+**En el móvil**, la app abre directamente en la esfera (tócala para hablar) y arriba tiene las pestañas **Esfera, Chat, Listas, Personalización y Ajustes**. Desde Ajustes puedes cambiar la IA, las claves, los correos y la voz del PC.
 
 El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia en todos.
 
@@ -115,6 +115,23 @@ Medido en reposo en un PC con tarjeta NVIDIA: unos 160 MB de RAM y un 0,4 % del 
 - Un minuto después de arrancar (y luego cada 5 minutos) devuelve a Windows la memoria que solo hizo falta al empezar (`cacharro_ligero.py`).
 - Si arranca solo con Windows no abre la ventana: ábrela con la bola o el acceso directo. Minimizada no gasta casi nada.
 - Las voces naturales (✨) usan unos 6 GB de la gráfica y 10 GB de disco; las normales, nada.
+
+## Modo juego
+
+Al abrir un juego, Cacharro suelta la tarjeta gráfica (unos 0,9 GB), cierra las voces naturales y esconde la bola; al cerrarlo, vuelve solo. Mientras tanto te sigue oyendo con el procesador, aunque entiende algo peor.
+
+- **Por voz:** «modo juego» y «quita el modo juego». También en **Ajustes › Modo juego** y con clic derecho en el icono de la bandeja.
+- Si lo quitas durante una partida, no vuelve a ponerse hasta que abras otro juego. El modo automático se apaga en Ajustes.
+- Sabe qué es un juego por la lista de la barra de juegos de Windows. Solo mira qué programa está delante; no toca el juego.
+
+## Música, listas y rutinas
+
+- **Canciones:** «ponme La Flaca de Jarabe de Palo», «pon Despacito en YouTube». Usa la app de Spotify si está instalada (con Premium suena la canción exacta) y, si no puede, YouTube. «Para la música» la pausa.
+- **Lista de la compra:** «apunta leche, huevos y pan», «¿qué hay en la lista de la compra?», «quita el pan de la lista», «vacía la lista de la compra».
+- **Notas:** «apunta una nota: el fontanero viene el martes», «léeme mis notas».
+- **Rutinas:** «cuando te diga me voy a dormir, para la música y apaga el ordenador», o en la pestaña **Listas**. Apagar el ordenador siempre lo pregunta antes.
+
+Las listas se guardan en este PC y se ven también en la pestaña **Listas** del móvil.
 
 ## Ajustes
 

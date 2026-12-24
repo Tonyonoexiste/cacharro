@@ -145,7 +145,7 @@ def test_open_reuses_an_open_app_and_tab(monkeypatch):
     )
     out = pc_control.run("open_app", {"name": "Calculator"}, "open calculator")
     assert (
-        out == "Calculator was already open; I brought it to the front."
+        out == "Abierto: Calculator."
         and focused == [42]
     )
 
@@ -191,4 +191,4 @@ def test_open_app_understands_edge_browser(monkeypatch):
     out = pc_control.run(
         "open_app", {"name": "the Edge browser"}, "open the edge browser"
     )
-    assert asked == ["edge"] and out == "Opened the Edge browser."
+    assert asked == ["edge"] and out == "Abierto: the Edge browser."

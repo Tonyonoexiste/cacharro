@@ -15,6 +15,7 @@
 
         <TextView android:id="@+id/tabEsfera" style="@style/Tab" android:text="◉\nEsfera" />
         <TextView android:id="@+id/tabChat" style="@style/Tab" android:text="💬\nChat" />
+        <TextView android:id="@+id/tabListas" style="@style/Tab" android:text="📝\nListas" />
         <TextView android:id="@+id/tabColor" style="@style/Tab" android:layout_weight="1.4" android:text="🎨\nPersonalización" />
         <TextView android:id="@+id/tabAjustes" style="@style/Tab" android:text="⚙️\nAjustes" />
     </LinearLayout>
@@ -166,6 +167,38 @@
                     android:text="Enviar" />
             </LinearLayout>
         </LinearLayout>
+
+        <!-- LISTAS -->
+        <ScrollView
+            android:id="@+id/pageListas"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="gone">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <LinearLayout style="@style/Card">
+                    <TextView style="@style/Section" android:text="Lista de la compra" />
+                    <EditText android:id="@+id/compraIn" style="@style/Field" android:hint="leche, huevos y pan" android:imeOptions="actionDone" android:inputType="textCapSentences" />
+                    <Button android:id="@+id/compraBtn" style="@style/Btn" android:text="Añadir" />
+                    <LinearLayout android:id="@+id/compraList" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                    <Button android:id="@+id/compraLimpia" style="@style/Btn" android:text="Quitar lo ya comprado" android:visibility="gone" />
+                </LinearLayout>
+
+                <LinearLayout style="@style/Card">
+                    <TextView style="@style/Section" android:text="Notas" />
+                    <EditText android:id="@+id/notaIn" style="@style/Field" android:hint="Escribe una nota" android:imeOptions="actionDone" android:inputType="textCapSentences" />
+                    <Button android:id="@+id/notaBtn" style="@style/Btn" android:text="Guardar" />
+                    <LinearLayout android:id="@+id/notasList" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" />
+                </LinearLayout>
+
+                <TextView android:id="@+id/listasMsg" style="@style/Label" />
+            </LinearLayout>
+        </ScrollView>
 
         <!-- COLOR -->
         <ScrollView

@@ -83,7 +83,7 @@ class MainActivity : Activity() {
         tts = TextToSpeech(this) { if (it == TextToSpeech.SUCCESS) tts?.language = Locale("es", "ES") }
 
         // pestañas
-        mapOf(R.id.tabEsfera to "esfera", R.id.tabChat to "chat", R.id.tabColor to "color", R.id.tabAjustes to "ajustes")
+        mapOf(R.id.tabEsfera to "esfera", R.id.tabChat to "chat", R.id.tabListas to "listas", R.id.tabColor to "color", R.id.tabAjustes to "ajustes")
             .forEach { (id, name) -> findViewById<TextView>(id).setOnClickListener { showTab(name) } }
 
         // esfera: tocarla = hablar
@@ -144,6 +144,20 @@ class MainActivity : Activity() {
         }
 
         applyColors(Cacharro.color(this), Cacharro.acento(this))
+        for ((boton, campo, cual) in listOf(Triple(R.id.compraBtn, R.id.compraIn, "compra"), Triple(R.id.notaBtn, R.id.notaIn, "notas"))) {
+            val e = findViewById<EditText>(campo)
+            val pon = {
+                val t = e.text.toString().trim()
+                if (t.isNotEmpty()) listas({ e.setText("") }) {
+                    Cacharro.cambiarLista(this, JSONObject().put("accion", "anadir").put("lista", cual).put("texto", t))
+                }
+            }
+            findViewById<Button>(boton).setOnClickListener { pon() }
+            e.setOnEditorActionListener { _, id, _ -> if (id == EditorInfo.IME_ACTION_DONE) { pon(); true } else false }
+        }
+        findViewById<Button>(R.id.compraLimpia).setOnClickListener {
+            listas { Cacharro.cambiarLista(this, JSONObject().put("accion", "limpiar").put("lista", "compra")) }
+        }
         findViewById<Button>(R.id.nombreBtn).setOnClickListener { guardarNombre() }
         pintaNombre()
         if (Cacharro.listenEnabled(this) && Cacharro.status == "apagado") startListening()
@@ -205,8 +219,8 @@ class MainActivity : Activity() {
     // ---------- pestañas ----------
     private fun showTab(name: String) {
         tab = name
-        val pages = mapOf("esfera" to R.id.pageEsfera, "chat" to R.id.pageChat, "color" to R.id.pageColor, "ajustes" to R.id.pageAjustes)
-        val tabs = mapOf("esfera" to R.id.tabEsfera, "chat" to R.id.tabChat, "color" to R.id.tabColor, "ajustes" to R.id.tabAjustes)
+        val pages = mapOf("esfera" to R.id.pageEsfera, "chat" to R.id.pageChat, "listas" to R.id.pageListas, "color" to R.id.pageColor, "ajustes" to R.id.pageAjustes)
+        val tabs = mapOf("esfera" to R.id.tabEsfera, "chat" to R.id.tabChat, "listas" to R.id.tabListas, "color" to R.id.tabColor, "ajustes" to R.id.tabAjustes)
         val c = Color.parseColor(Cacharro.color(this))
         pages.forEach { (n, id) -> findViewById<View>(id).visibility = if (n == name) View.VISIBLE else View.GONE }
         tabs.forEach { (n, id) ->
@@ -215,6 +229,7 @@ class MainActivity : Activity() {
             t.setTypeface(null, if (n == name) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
         }
         if (name == "ajustes") loadAjustes()
+        if (name == "listas") listas { Cacharro.listas(this) }
         if (name == "color") cargarHistorial()
         if (name == "chat") scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
     }
@@ -741,6 +756,46 @@ class MainActivity : Activity() {
             })
             list.addView(row)
         }
+    }
+
+    // ---------- listas (viven en el PC) ----------
+    private fun listas(ok: () -> Unit = {}, llamada: () -> JSONObject) {
+        val msg = findViewById<TextView>(R.id.listasMsg)
+        thread {
+            try { val d = llamada(); runOnUiThread { msg.text = ""; ok(); pintaListas(d) } }
+            catch (e: java.io.IOException) { runOnUiThread { msg.text = "No llego al PC. ¿Está encendido y conectado?" } }
+            catch (e: Exception) { runOnUiThread { msg.text = e.message ?: "Algo ha fallado." } }
+        }
+    }
+
+    private fun pintaListas(d: JSONObject) {
+        var hechas = false
+        for ((id, cual) in listOf(R.id.compraList to "compra", R.id.notasList to "notas")) {
+            val list = findViewById<android.widget.LinearLayout>(id)
+            val xs = d.getJSONArray(cual)
+            list.removeAllViews()
+            if (xs.length() == 0) list.addView(TextView(this).apply { text = if (cual == "compra") "No hay nada apuntado." else "Todavía no hay notas."; setTextColor(getColor(R.color.dim)) })
+            for (i in 0 until xs.length()) {
+                val x = xs.getJSONObject(i)
+                val hecho = x.optBoolean("hecho"); hechas = hechas || (hecho && cual == "compra")
+                val orden = { a: String -> JSONObject().put("accion", a).put("id", x.getInt("id")) }
+                val row = android.widget.LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
+                val t: TextView = if (cual == "compra") android.widget.CheckBox(this).apply {
+                    isChecked = hecho; buttonTintList = ColorStateList.valueOf(Color.parseColor(Cacharro.color(this@MainActivity)))
+                    setOnClickListener { listas { Cacharro.cambiarLista(this@MainActivity, orden("marcar").put("hecho", isChecked)) } }
+                } else TextView(this)
+                t.text = x.optString("texto"); t.textSize = 16f
+                t.setTextColor(getColor(if (hecho) R.color.dim else R.color.text))
+                if (hecho) t.paintFlags = t.paintFlags or android.graphics.Paint.STRIKE_THRU_TEXT_FLAG
+                row.addView(t, android.widget.LinearLayout.LayoutParams(0, -2, 1f))
+                row.addView(Button(this, null, 0, R.style.Btn).apply {
+                    text = "✕"; contentDescription = "Quitar ${x.optString("texto")}"
+                    setOnClickListener { listas { Cacharro.cambiarLista(this@MainActivity, orden("quitar")) } }
+                })
+                list.addView(row)
+            }
+        }
+        findViewById<View>(R.id.compraLimpia).visibility = if (hechas) View.VISIBLE else View.GONE
     }
 
     // ---------- escucha ----------

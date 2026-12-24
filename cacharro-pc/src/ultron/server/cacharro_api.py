@@ -5,6 +5,10 @@ GET  /api/ping                 {"ok": true, "name": "Cacharro"}
 POST /api/chat {"text"}        {"reply": "..."}
 GET  /api/cacharro/estado      voice state, last exchange and colours (for the sphere)
 POST /api/cacharro/escuchar    ask the PC to listen now (no wake word)
+POST /api/cacharro/juego {"on"}  game mode on or off (…/juego/estado: the desktop app says how it is)
+GET  /api/cacharro/listas      the shopping list, the notes and the routines
+POST /api/cacharro/listas {"accion": "anadir"|"marcar"|"quitar"|"limpiar", …}
+POST /api/cacharro/rutinas {"accion": "guardar"|"borrar", "frase", "pasos"}
 POST /api/cacharro/callar      stop talking on the PC (GET: when it was last asked)
 POST /api/cacharro/voces {"nombre","datos": base64}  add an audio of the user's as a voice
 POST /api/cacharro/voces/borrar {"voz"}
@@ -56,6 +60,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from ultron import cacharro_censura, cacharro_voz_local
+from ultron.server import cacharro_extras
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -74,7 +79,7 @@ _LOG: list[dict[str, Any]] = []
 
 DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True,
             "imagen": 0, "imagen_id": "", "boca": [],
-            "personaje": "derecha", "personaje_tam": 0.4, "nombre": "Cacharro", "censura": None}
+            "personaje": "derecha", "personaje_tam": 0.4, "nombre": "Cacharro", "censura": None, "juego_auto": True}
 # imagen: changes whenever the picture does (0 = the sphere); imagen_id: which one of the history;
 # boca: [x, y, width], 0..1; personaje: the corner of the desktop the picture leans out of
 # ("derecha", "izquierda" or "" = inside the ball); personaje_tam: its height, part of the screen's
@@ -316,6 +321,7 @@ def estado(request: Request) -> dict[str, Any]:
         "imagen": lk["imagen"],
         "boca": lk["boca"],
         "nombre": lk["nombre"],
+        "juego": cacharro_extras.JUEGO,
         "version": int((APP_DIR / "index.html").stat().st_mtime),  # the open window reloads when it changes
     }
 
@@ -440,7 +446,86 @@ def apagar(request: Request) -> dict[str, bool]:
 @router.get("/api/cacharro/desktop")
 def desktop(request: Request) -> dict[str, Any]:
     _guard(request)
-    return {**look(), "escuchar_at": _LISTEN["at"], "apagar_at": _APAGAR["at"]}
+    return {**look(), "escuchar_at": _LISTEN["at"], "apagar_at": _APAGAR["at"], "juego": cacharro_extras.JUEGO}
+
+
+# -- game mode, lists and routines ---------------------------------------------------------------
+
+
+class _Juego(BaseModel):
+    on: bool
+
+
+class _JuegoEstado(BaseModel):
+    activo: bool
+    nombre: str = Field("", max_length=80)
+
+
+@router.post("/api/cacharro/juego")
+def juego(req: _Juego, request: Request) -> dict[str, str]:
+    _guard(request, json_body=True)
+    return {"dice": cacharro_extras.modo_juego(req.on)}
+
+
+@router.post("/api/cacharro/juego/estado")
+def juego_estado(req: _JuegoEstado, request: Request) -> dict[str, bool]:
+    _guard(request, json_body=True)
+    if not _is_local(request):
+        raise HTTPException(403, "Solo desde el propio ordenador.")
+    cacharro_extras.JUEGO.update(activo=req.activo, nombre=req.nombre)
+    return {"ok": True}
+
+
+class _Lista(BaseModel):
+    accion: str = Field(pattern="^(anadir|marcar|quitar|limpiar)$")
+    lista: str = Field("compra", pattern="^(compra|notas)$")
+    texto: str = Field("", max_length=1000)
+    id: int = 0
+    hecho: bool = True
+
+
+class _Rutina(BaseModel):
+    accion: str = Field(pattern="^(guardar|borrar)$")
+    frase: str = Field(max_length=100)
+    antes: str = Field("", max_length=100)  # the phrase it had, when editing one
+    pasos: list[str] = Field([], max_length=10)
+
+
+@router.get("/api/cacharro/listas")
+def listas(request: Request) -> dict[str, Any]:
+    _guard(request)
+    return {"compra": cacharro_extras.lista("compra"), "notas": cacharro_extras.lista("notas"), "rutinas": cacharro_extras.rutinas()}
+
+
+@router.post("/api/cacharro/listas")
+def cambiar_lista(req: _Lista, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    if req.accion == "anadir":
+        cosas = cacharro_extras.separa(req.texto) if req.lista == "compra" else [req.texto]
+        try:
+            cacharro_extras.anade(req.lista, cosas)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    elif req.accion == "marcar":
+        cacharro_extras.marca(req.id, req.hecho)
+    elif req.accion == "quitar":
+        cacharro_extras.quita(req.id)
+    else:
+        cacharro_extras.vacia(req.lista, solo_hechas=True)
+    return listas(request)
+
+
+@router.post("/api/cacharro/rutinas")
+def cambiar_rutina(req: _Rutina, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    if req.accion == "borrar":
+        cacharro_extras.borra_rutina(req.frase)
+    else:
+        try:
+            cacharro_extras.guarda_rutina(req.frase, req.pasos, req.antes)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    return listas(request)
 
 
 # -- the user's picture instead of the sphere ---------------------------------------------------
@@ -663,6 +748,7 @@ class _Ajustes(BaseModel):
     boca: list[float] | None = Field(None, max_length=3)  # the picture's mouth; [] = none
     personaje: str | None = Field(None, pattern="^(derecha|izquierda|)$")
     personaje_tam: float | None = Field(None, ge=0.15, le=0.8)
+    juego_auto: bool | None = None  # game mode by itself when a game opens
     censura: str | None = Field(None, max_length=5000)  # words it never says, with commas
     nombre: str | None = Field(None, max_length=60)  # what you call it; "" = Cacharro again
 
@@ -735,6 +821,8 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
             lk["bola"] = req.bola
         if req.bola_auto is not None:
             lk["bola_auto"] = req.bola_auto
+        if req.juego_auto is not None:
+            lk["juego_auto"] = req.juego_auto
         if req.bola_nombre is not None:
             lk["bola_nombre"] = req.bola_nombre
         if req.personaje is not None:

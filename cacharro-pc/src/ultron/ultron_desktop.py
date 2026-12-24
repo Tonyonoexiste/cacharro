@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import collections
 import ctypes
+import gc
 import json
 import logging
 import math
@@ -48,7 +49,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import httpx
 import numpy as np
 
-from ultron import cacharro_censura, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
+from ultron import cacharro_censura, cacharro_juego, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
 from ultron.core.paths import get_config_dir
 
 # Cacharro: the venv may live outside the code folder (e.g. %USERPROFILE%\.openjarvis\venv,
@@ -411,6 +412,7 @@ class Mouth:
         self.ready: queue.Queue[tuple[int, str, object]] = queue.Queue()
         self.gen = 0
         self.busy = False
+        self.en_juego = False  # Cacharro: game mode: no voices made on the graphics card
         self.last_spoke = 0.0
         self.level: float | None = None  # Cacharro: how loud it is speaking now, 0..1 (moves the picture's mouth)
         self.said: collections.deque = collections.deque(maxlen=8)  # (time, sentence)
@@ -484,7 +486,7 @@ class Mouth:
         from ultron import cacharro_voz_local as local
 
         voz = self.s.get("voice")
-        if not local.es_local(voz) or float(os.environ.get("ULTRON_FX", "0") or 0) > 0:
+        if self.en_juego or not local.es_local(voz) or float(os.environ.get("ULTRON_FX", "0") or 0) > 0:
             return False
         llega: queue.Queue = queue.Queue()
         try:
@@ -702,8 +704,14 @@ class Ears:
         self.app = app
         self.restart = threading.Event()
 
-    def _models(self):
+    def _models(self, juego: bool = False):
         from faster_whisper import WhisperModel
+
+        if juego:  # Cacharro: nothing on the graphics card while playing, and only 4 processor threads
+            self.gpu = False
+            stt = WhisperModel("base", device="cpu", compute_type="int8", cpu_threads=4)
+            log.info("Game mode: speech recognition on the CPU")
+            return stt, stt
 
         # No ready-made offline "Ultron" detector exists, so a tiny Whisper model checks the
         # first moment of every burst of speech (~0.3 s on an idle CPU), then base.en hears the rest.
@@ -761,11 +769,23 @@ class Ears:
     def run(self) -> None:
         import sounddevice as sd
 
-        wake, stt = self._models()
+        ligero = self.app.juego.activo
+        wake, stt = self._models(ligero)
         log.info("Ears ready")
         voice_id.ensure_model()  # first start: fetch it now, for the voice setup
         while True:
             self.restart.clear()
+            if self.app.juego.activo != ligero:
+                ligero = self.app.juego.activo
+                if self.gpu or not ligero:  # without an NVIDIA card there is nothing to free
+                    wake = stt = None  # frees the graphics card before loading the other one
+                    gc.collect()
+                    try:
+                        wake, stt = self._models(ligero)
+                    except Exception:  # the game may have taken it all: keep hearing with the CPU
+                        log.exception("Couldn't switch the ears; using the small model")
+                        wake, stt = self._models(True)
+                    cacharro_ligero.suelta()
             dev = pick_mic(self.app.s["mic"])
             try:
                 with sd.InputStream(
@@ -1363,7 +1383,7 @@ class Widget:
             self.nombre = cacharro_nombre.nombre()
             self.rotulo = self._rotulo(self.color_rotulo)
         state = self.app.state or "starting"
-        visible = self.app.s.get("widget", True)
+        visible = self.app.s.get("widget", True) and not self.app.juego.activo
         if visible and self.app.s.get("widget_auto"):
             # Cacharro: "solo al hablar": shown from "Cacharro" until the order is done,
             # then a moment more so it doesn't blink out mid-word.
@@ -1417,7 +1437,7 @@ class Widget:
                     i = min(len(frames) - 1, round(lv * (len(frames) - 1)))
                 self.ahora = frames[i]
             self._pintar()
-        self.root.after(40, self._frame)
+        self.root.after(500 if self.app.juego.activo and not self.shown else 40, self._frame)
 
     def run(self):
         self.root.mainloop()
@@ -1475,6 +1495,8 @@ class UltronApp:
         self.brain = Brain(self.mouth)
         self.ears = Ears(self)
         self.hud_listening = False
+        self.juego = cacharro_juego.Vigia()  # Cacharro: game mode
+        self._juego_at = time.time()
         self.pilot = ""  # Pilot mode's status while it is on ("" = off)
         self.pilot_info = {"step": 0, "since": 0.0, "took": 0.0}
         self.conversing = False
@@ -1530,7 +1552,14 @@ class UltronApp:
                         if self.icon is not None:
                             self.icon.icon = self._image(self._rgb_state(self.state or "idle"))
                     self.s["voice"] = c.get("voz") or ""
-                    if cacharro_voz_local.es_local(self.s["voice"]):
+                    self.s["juego_auto"] = c.get("juego_auto", True) is not False
+                    j = c.get("juego") or {}
+                    if j.get("at", 0) > self._juego_at:  # asked by voice, the window or the phone
+                        self._juego_at = j["at"]
+                        self.pon_juego(bool(j.get("pide")))
+                    elif (bool(j.get("activo")), j.get("nombre", "")) != (self.juego.activo, self.juego.nombre):
+                        self._di_juego()  # the server restarted, or it has just changed
+                    if cacharro_voz_local.es_local(self.s["voice"]) and not self.juego.activo:
                         cacharro_voz_local.arranca()  # and keeps it awake; it closes by itself if unused
                     self.s["widget_auto"] = bool(c.get("bola_auto"))
                     self.s["widget_name"] = c.get("bola_nombre", True) is not False
@@ -1635,6 +1664,11 @@ class UltronApp:
                 checked=lambda _i: self.s["listening"],
             ),
             Item(
+                "Modo juego (suelta la gráfica y esconde la bola)",
+                lambda *_: self.pon_juego(not self.juego.activo),
+                checked=lambda _i: self.juego.activo,
+            ),
+            Item(
                 "Voz privada (sin internet, robótica)",
                 self._toggle("private_voice"),
                 checked=lambda _i: self.s["private_voice"],
@@ -1689,6 +1723,38 @@ class UltronApp:
         log.info("Asked to be quiet")
         self.mouth.stop()
         self.conversing = False
+
+    def pon_juego(self, on: bool) -> None:
+        """Cacharro: game mode by hand."""
+        antes = self.juego.activo
+        self.juego.pon(on)
+        if self.juego.activo != antes:
+            self._cambia_juego()
+
+    def _cambia_juego(self) -> None:
+        log.info("Game mode %s %s", "on" if self.juego.activo else "off", self.juego.nombre)
+        self.ears.restart.set()  # the ears move between the graphics card and the processor
+        self.mouth.en_juego = self.juego.activo
+        if self.juego.activo:
+            cacharro_voz_local.para()
+        self._di_juego()
+
+    def _di_juego(self) -> None:
+        try:
+            httpx.post(f"{API}/api/cacharro/juego/estado", json={"activo": self.juego.activo, "nombre": self.juego.nombre}, timeout=3)
+        except Exception:
+            pass  # _events tries again
+
+    def _juego_loop(self) -> None:
+        while True:
+            time.sleep(3)
+            antes = self.juego.activo
+            try:
+                self.juego.mira(self.s.get("juego_auto", True))
+            except Exception:
+                log.debug("Game check failed", exc_info=True)
+            if self.juego.activo != antes:
+                self._cambia_juego()
 
     def _callar_loop(self) -> None:
         """The "Callar" button of the window. _events looks every 2 s, too slow to be hushed."""
@@ -1745,6 +1811,7 @@ class UltronApp:
         # Online as soon as the brain answers; the voice models keep loading in the background.
         self.set_state("idle")
         threading.Thread(target=self._events, daemon=True, name="ultron-events").start()
+        threading.Thread(target=self._juego_loop, daemon=True, name="cacharro-juego").start()
         threading.Thread(target=self._callar_loop, daemon=True, name="cacharro-callar").start()
         threading.Thread(target=self.ears.run, daemon=True, name="ultron-ears").start()
         self.mouth.say(_persona("Cacharro listo."))
@@ -1847,6 +1914,27 @@ if __name__ == "__main__":
         )
         assert _STOP.match("para") and not _STOP.match("para la música")
         assert _STOP.match("Cállate.")
+        ej, con = cacharro_juego.es_juego, {"valorant-win64-shipping", "javaw"}
+        assert ej(r"C:\Riot Games\VALORANT-Win64-Shipping.exe", False, con)
+        assert not ej("C:/x/javaw.exe", False, con) and ej("C:/x/javaw.exe", True, con)
+        assert not ej("C:/x/chrome.exe", True, con, True) and not ej("C:/x/raro.exe", True, con)
+        v, hay = cacharro_juego.Vigia(), lambda: (7, "Juego")
+        v.mira(True, hay)
+        assert not v.activo  # once could be a window passing by
+        v.mira(True, hay)
+        assert v.activo and v.pid == 7
+        v.mira(True, lambda: None, lambda _p: True)
+        assert v.activo  # alt-tab: the game is still open
+        v.pon(False, hay)
+        v.mira(True, hay)
+        v.mira(True, hay)
+        assert not v.activo  # taken off by hand: not again for this game
+        v.pon(True, hay)
+        v.mira(True, lambda: None, lambda _p: False)
+        assert not v.activo  # by hand, but over a game: until it is closed
+        v.pon(True, lambda: None)
+        v.mira(True, lambda: None, lambda _p: False)
+        assert v.activo  # by hand with no game: until told
         print("mic:", pick_mic(""), list_mics())
         print("desktop checks ok")
     else:

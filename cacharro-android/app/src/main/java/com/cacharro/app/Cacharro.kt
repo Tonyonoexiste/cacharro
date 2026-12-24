@@ -90,6 +90,8 @@ object Cacharro {
     }
     fun ponerImagen(ctx: Context, base64: String) =
         request(ctx, "/api/cacharro/imagen", JSONObject().put("datos", base64), 40000)
+    fun listas(ctx: Context) = request(ctx, "/api/cacharro/listas", null, 8000)
+    fun cambiarLista(ctx: Context, datos: JSONObject) = request(ctx, "/api/cacharro/listas", datos, 10000)
     fun imagenes(ctx: Context) = request(ctx, "/api/cacharro/imagenes", null, 10000)
     /** imagen/quitar, imagen/fondo, imagen/boca, imagenes/usar, imagenes/borrar: todas devuelven el estado y el historial. */
     fun imagenOrden(ctx: Context, orden: String, datos: JSONObject) = request(ctx, "/api/cacharro/$orden", datos, 40000)

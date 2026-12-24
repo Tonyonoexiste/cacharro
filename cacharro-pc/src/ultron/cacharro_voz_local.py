@@ -33,6 +33,7 @@ MUJERES = {"local:mujer", "local:serena"}
 ESTADO: dict[str, str] = {"paso": "", "error": ""}
 _LOCK = threading.Lock()
 _ULTIMO = [0.0]
+_MOTOR: list[subprocess.Popen] = []
 
 
 def _casa() -> Path:
@@ -114,12 +115,19 @@ def arranca() -> bool:
         _ULTIMO[0] = time.time()
         log.info("Starting the natural voices")
         with open(_casa() / "voz-local.log", "wb") as out:
-            subprocess.Popen(
+            _MOTOR[:] = [subprocess.Popen(
                 [str(_py()), str(Path(__file__).with_name("cacharro_voz_motor.py")), str(PUERTO), str(os.getpid())],
                 stdout=out, stderr=out, creationflags=NOWIN, cwd=str(_casa()),
                 env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONPATH": ""},
-            )
+            )]
     return False
+
+
+def para() -> None:
+    """Close the engine this app started: it holds ~6 GB of the graphics card (game mode)."""
+    while _MOTOR:
+        _MOTOR.pop().terminate()
+    _ULTIMO[0] = 0.0
 
 
 def espera(segundos: float = 90) -> bool:
