@@ -1654,6 +1654,8 @@ def _reply_events(conv: str, messages: list[dict[str, Any]]):
     work grows (no tools = easy, 1-2 tool rounds = normal, 3+ = hard), and
     {"type": "tool", "name": ..., "phase": "start" | "end"} around each tool.
     """
+    from ultron.server.cacharro_api import reacciona
+
     messages = [
         {**m, "content": _fix_heard(m["content"])}
         if m.get("role") == "user" and isinstance(m.get("content"), str)
@@ -1773,7 +1775,7 @@ def _reply_events(conv: str, messages: list[dict[str, Any]]):
                 else "desktop_elements first to see the screen"
             )
             + "); never say it's done without a tool doing it."
-            + ("" if conv.endswith("·rutina") else cacharro_gestos.PARA_LA_IA),
+            + (cacharro_gestos.PARA_LA_IA if reacciona() and not conv.endswith("·rutina") else ""),
         }
     )
     nudged = shown = checked = False

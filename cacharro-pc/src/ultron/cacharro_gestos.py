@@ -3,7 +3,7 @@
 de(text)        the reaction to clear words, at once and without asking anybody
 filtra(stream)  the AI's own: it may put in its answer "[sonrojo]"; that never gets spoken
 puntos(…)       where the eyes and cheeks of the user's picture are
-cara(…), aire(…), ojitos(…)  the drawing, with Pillow (the desktop)
+cara(…), aire(…)  the drawing, only on a character: the sphere has no face and never reacts, with Pillow (the desktop)
 
 The same numbers are in server/cacharro_app/index.html and the phone's SphereView.kt.
 """
@@ -259,43 +259,3 @@ def aire(fr: Image.Image, que: str, g: float, t: float, cx: float, alto: float, 
                 esq = (round(x - im.width / 2), round(y - im.height / 2))
                 capa.paste(Image.alpha_composite(capa.crop((*esq, esq[0] + im.width, esq[1] + im.height)), im), esq)
     fr.alpha_composite(capa)
-
-
-def ojitos(im: Image.Image, que: str, g: float, t: float) -> Image.Image:
-    """The sphere has no face: tint it and give it little eyes for a moment."""
-    if g <= 0.01:
-        return im
-    S = im.width
-    c, R = S / 2, S * 0.45
-    from PIL import ImageChops
-
-    tinte = Image.new("RGBA", im.size, TONO[que] + (0,))
-    tinte.putalpha(im.getchannel("A").point(lambda a: int(a * 0.28 * g)))
-    out = Image.alpha_composite(im, tinte)
-    k = 3
-    capa = Image.new("RGBA", (S * k, S * k), (0, 0, 0, 0))
-    d = ImageDraw.Draw(capa)
-    a = int(255 * g)
-    d.ellipse([(c - R * 0.6) * k, (c - R * 0.6) * k, (c + R * 0.6) * k, (c + R * 0.6) * k], fill=(6, 10, 20, int(190 * g)))
-    y = c - R * 0.08 - R * sube(que, g, t) * 3
-    for s in (-1, 1):
-        x, r = c + s * R * 0.24, R * 0.12
-        caja = [(x - r) * k, (y - r) * k, (x + r) * k, (y + r) * k]
-        w = max(2, round(R * 0.055 * k))
-        if que == "sorpresa":
-            d.ellipse(caja, outline=(255, 255, 255, a), width=w)
-        elif que == "triste":
-            d.arc(caja, 20, 160, fill=(255, 255, 255, a), width=w)
-            p = (t * 0.55 + (s > 0) * 0.5) % 1
-            _gota(d, x * k, (y + r * 1.4 + p * R * 0.3) * k, R * 0.05 * k, g * min(1, (1 - p) * 4))
-        else:
-            d.arc(caja, 200, 340, fill=(255, 255, 255, a), width=w)
-    if que in ("sonrojo", "amor", "risa"):
-        r = max(3, round(R * 0.14 * k))
-        m = _con(_moflete(r), g)
-        for s in (-1, 1):
-            capa.alpha_composite(m, (round((c + s * R * 0.38) * k) - r, round((y + R * 0.2) * k) - r))
-    out = Image.alpha_composite(out, capa.resize(im.size, Image.LANCZOS))
-    out.putalpha(ImageChops.lighter(out.getchannel("A"), im.getchannel("A")))
-    aire(out, que, g, t, c, S * 0.2, S * 0.9, S)
-    return out

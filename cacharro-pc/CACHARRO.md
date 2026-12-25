@@ -53,7 +53,7 @@ El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia
 **Reacciona a lo que le dices.** «Muy buen trabajo» → se sonroja; «te quiero» → corazones; un insulto o algo triste → lágrimas; un chiste → «ja, ja»; una noticia bomba → «!». Dura unos 6 segundos.
 
 - Las frases claras las reconoce el propio ordenador al momento (`cacharro_gestos.py`); el resto lo decide Gemini al contestar, sin ninguna petición de más. Con las órdenes normales no reacciona.
-- Con un personaje, los mofletes y las lágrimas salen en su cara: busca los ojos y la boca al poner la imagen. Si solo sabe la boca, calcula el resto; en dibujos y animales, lo afina el botón **«Buscar la cara con Gemini»**. La esfera saca unos ojitos.
+- Con un personaje, los mofletes y las lágrimas salen en su cara: busca los ojos y la boca al poner la imagen. Si solo sabe la boca, calcula el resto; en dibujos y animales, lo afina el botón **«Buscar la cara con Gemini»**. La esfera no reacciona: solo los personajes.
 - Se prueba y se apaga en **Personalización → Reacciones**.
 
 ## Cuentas: correo y calendario (Google y Microsoft)

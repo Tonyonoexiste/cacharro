@@ -1423,7 +1423,8 @@ class Widget:
         visible = self.app.s.get("widget", True) and not self.app.juego.activo
         que, desde = self.app.gesto
         gt = time.time() - desde
-        gesto = (que, gt) if que and 0 <= gt < cacharro_gestos.DURA else None
+        # only a character reacts: the sphere has no face
+        gesto = (que, gt) if que and self.app.s.get("imagen") and 0 <= gt < cacharro_gestos.DURA else None
         if visible and self.app.s.get("widget_auto"):
             # Cacharro: "solo al hablar": shown from "Cacharro" until the order is done,
             # then a moment more so it doesn't blink out mid-word.
@@ -1480,7 +1481,7 @@ class Widget:
                 self.ahora = frames[i]
                 if gesto:
                     g = cacharro_gestos.fuerza(gt)
-                    self.ahora = self._con_gesto(self.ahora, que, g, gt) if s.get("imagen") else cacharro_gestos.ojitos(self.ahora, que, g, gt)
+                    self.ahora = self._con_gesto(self.ahora, que, g, gt)
             self._pintar()
         self.root.after(500 if self.app.juego.activo and not self.shown else 40, self._frame)
 

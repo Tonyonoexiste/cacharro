@@ -150,23 +150,6 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         cv.restore()
     }
 
-    /** La esfera no tiene cara: le salen ojitos un momento. */
-    private fun ojitos(cv: Canvas, cx: Float, cy: Float, r: Float) {
-        gp.style = Paint.Style.FILL; gp.color = argb(intArrayOf(6, 10, 20), 0.75f * gf); cv.drawCircle(cx, cy, r * 0.6f, gp)
-        val y = cy - r * 0.08f - r * sube() * 3; val q = r * 0.12f
-        for (s in intArrayOf(-1, 1)) {
-            val x = cx + s * r * 0.24f; val box = RectF(x - q, y - q, x + q, y + q)
-            gp.style = Paint.Style.STROKE; gp.strokeCap = Paint.Cap.ROUND; gp.strokeWidth = r * 0.05f; gp.color = argb(intArrayOf(255, 255, 255), gf)
-            when (gesto) {
-                "sorpresa" -> cv.drawOval(box, gp)
-                "triste" -> cv.drawArc(box, 20f, 140f, false, gp)
-                else -> cv.drawArc(box, 200f, 140f, false, gp)
-            }
-            if (gesto == "triste") { val p = (gt * 0.55f + if (s > 0) 0.5f else 0f) % 1f; gota(cv, x, y + q * 1.4f + p * r * 0.3f, r * 0.05f, gf * min(1f, (1 - p) * 4)) }
-            else if (gesto != "sorpresa") moflete(cv, cx + s * r * 0.38f, y + r * 0.2f, r * 0.14f, gf)
-        }
-        aire(cv, cx, cy - r * 0.8f, r * 2, r * 2)
-    }
     private val bmpPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private var patch: Bitmap? = null
 
@@ -268,7 +251,8 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             else -> col
         }
         gt = (now - gestoT0) / 1e9f
-        gf = if (gesto.isNotEmpty() && gt < DURA) minOf(1f, gt / 0.35f, DURA - gt).coerceAtLeast(0f) else 0f
+        // la esfera no tiene cara: no reacciona
+        gf = if (imagen != null && gesto.isNotEmpty() && gt < DURA) minOf(1f, gt / 0.35f, DURA - gt).coerceAtLeast(0f) else 0f
         cur = mix(cur, if (gf > 0) mix(want, TONO.getValue(gesto), 0.7f * gf) else want, min(1f, dt * 4))
         val c = cur
         val a = if (state == "thinking") col else acc
@@ -379,7 +363,6 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             paint.color = argb(c, 0.25f + 0.45f * abs(sin(t * 2 + s[3] * 9)))
             canvas.drawCircle(cx + cos(s[0]) * r * s[1], cy + sin(s[0]) * r * s[1] * 0.92f, r * 0.006f, paint)
         }
-        if (gf > 0) ojitos(canvas, cx, cy, r)
 
         if (isShown) postInvalidateOnAnimation()
     }

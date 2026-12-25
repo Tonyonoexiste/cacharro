@@ -47,6 +47,15 @@ def test_dibujo():
             im = G.cara(cara, p, que, g, t)
             assert im.getchannel("A").tobytes() == cara.getchannel("A").tobytes()  # never outside the figure
             G.aire(im.copy(), que, g, t, 100, 30, 200, 260)
-            assert G.ojitos(cara.resize((96, 96)), que, g, t).size == (96, 96)
     assert G.cara(cara, p, "sonrojo", 1, 2).getpixel((round(x1), round(y1)))[1] < 160
     assert G.puntos(200, 260, [], []) is None  # no face: only the hearts
+
+
+@pytest.mark.parametrize(("imagen", "gestos", "sale"), [(7, True, True), (0, True, False), (7, False, False)])
+def test_solo_los_personajes(monkeypatch, imagen, gestos, sale):
+    from ultron.server import cacharro_api as A
+
+    monkeypatch.setattr(A, "look", lambda: {**A.DEFAULTS, "imagen": imagen, "gestos": gestos})
+    monkeypatch.setattr(A, "_GESTO", {"que": "", "at": 0.0})
+    A.gesto("sonrojo")
+    assert (A._GESTO["que"] == "sonrojo") is sale

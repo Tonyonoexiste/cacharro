@@ -285,9 +285,14 @@ def registrar(quien: str, tu: str, cacharro: str) -> None:
     del _LOG[:-60]
 
 
+def reacciona() -> bool:
+    lk = look()
+    return bool(lk["gestos"] and lk["imagen"])
+
+
 def gesto(que: str) -> None:
-    """React: every sphere and character shows it for a few seconds."""
-    if que in cacharro_gestos.GESTOS and look()["gestos"]:
+    """React: the character shows it for a few seconds (the sphere has no face: nothing)."""
+    if que in cacharro_gestos.GESTOS and reacciona():
         _GESTO.update(que=que, at=time.time())
 
 
@@ -300,6 +305,8 @@ def probar_gesto(req: _Gesto, request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
     if req.que not in cacharro_gestos.GESTOS:
         raise HTTPException(400, "Esa reacción no existe.")
+    if not look()["imagen"]:
+        raise HTTPException(400, "Las reacciones salen en la cara de un personaje. Pon primero una imagen.")
     _GESTO.update(que=req.que, at=time.time())
     return _GESTO
 
