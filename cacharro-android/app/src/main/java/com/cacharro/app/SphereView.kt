@@ -47,6 +47,22 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     var ojos = floatArrayOf()
     private var open = 0f
 
+    /** Otra imagen del personaje para un momento: habla, pregunta, escucha, piensa o una reacción. */
+    class Pose(val bmp: Bitmap, val boca: FloatArray, val ojos: FloatArray)
+    var poses = mapOf<String, Pose>()
+    /** Lo que está diciendo es una pregunta. */
+    var pregunta = false
+    private var pose = ""
+    private var poseT = 0L
+
+    /** Se elige igual que en cacharro_imagen.momento. */
+    private fun momento(): String {
+        val m = listOf(if (gf > 0) gesto else "", if (state == "speaking" && pregunta) "pregunta" else "") + when (state) {
+            "speaking" -> listOf("habla"); "hearing" -> listOf("escucha"); "thinking" -> listOf("piensa"); else -> listOf()
+        }
+        return m.firstOrNull { it in poses } ?: ""
+    }
+
     /** La reacción a lo que le dices: sonrojo, amor, risa, triste o sorpresa. Las mismas cuentas que cacharro_gestos.py. */
     private var gesto = ""
     private var gestoT0 = 0L
@@ -121,7 +137,7 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
     }
 
     /** Los mofletes o las lágrimas, en el sitio de la imagen y sin salirse de la figura. */
-    private fun cara(cv: Canvas, w: Float, h: Float) {
+    private fun cara(cv: Canvas, w: Float, h: Float, boca: FloatArray, ojos: FloatArray) {
         if (gesto == "sorpresa") return
         var a: FloatArray; var b: FloatArray
         var m = if (boca.size == 3) floatArrayOf(boca[0] * w, boca[1] * h) else null
@@ -182,7 +198,11 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
         canvas.drawBitmap(p, x0.toFloat(), my.toFloat(), bmpPaint)
     }
 
-    private fun drawImagen(canvas: Canvas, bmp: Bitmap, c: IntArray, t: Float, dt: Float) {
+    private fun drawImagen(canvas: Canvas, normal: Bitmap, c: IntArray, t: Float, dt: Float) {
+        val m = momento(); val p = poses[m]; val bmp = p?.bmp ?: normal
+        if (m != pose) { pose = m; poseT = System.nanoTime() }
+        val salto = 0.03f * sin(Math.PI.toFloat() * min(1f, (System.nanoTime() - poseT) / 2.2e8f))  // un saltito al cambiar
+        val pinta = gf > 0 && m != gesto  // si esa reacción tiene su imagen, no se le dibuja nada encima
         val w = width.toFloat(); val h = height.toFloat(); val cx = w / 2
         val habla = state == "speaking"
         val want = if (habla) (sin(t * 13) * 0.6f + sin(t * 7.3f + 1) * 0.35f + sin(t * 3.1f) * 0.25f).coerceIn(0f, 1f) else 0f
@@ -200,20 +220,20 @@ class SphereView @JvmOverloads constructor(ctx: Context, attrs: AttributeSet? = 
             paint.color = argb(c, 0.95f)
             for (i in 0..2) canvas.drawCircle(cx + (i - 1) * r * 3.4f, maxOf(r * 2, h - alto - r * 3 - abs(sin(t * 4 - i * 0.7f)) * r * 1.6f), r, paint)
         }
-        val conBoca = boca.size == 3
+        val conBoca = p == null && boca.size == 3
         canvas.save()
         canvas.clipRect(0f, 0f, w, h)
         // en una capa aparte mientras reacciona, para que los mofletes no se salgan de la figura
-        val capa = if (gf > 0) canvas.saveLayer(0f, 0f, w, h, null) else canvas.save()
-        canvas.translate(cx, h + alto * (0.03f - 0.006f * sin(t * 1.5f) - (if (conBoca) 0.008f else 0.05f) * open - (if (gf > 0) sube() else 0f)))
+        val capa = if (pinta) canvas.saveLayer(0f, 0f, w, h, null) else canvas.save()
+        canvas.translate(cx, h + alto * (0.03f - salto - 0.006f * sin(t * 1.5f) - (if (conBoca) 0.008f else 0.05f) * open - (if (gf > 0) sube() else 0f)))
         canvas.rotate((if (habla) 0.7f else 0.25f) * sin(t * 1.9f))
         canvas.scale(s, s)
         canvas.translate(-bmp.width / 2f, -bmp.height.toFloat())
         canvas.drawBitmap(bmp, 0f, 0f, bmpPaint)
         if (conBoca && open > 0.01f) drawBoca(canvas, bmp, open)
-        if (gf > 0) cara(canvas, bmp.width.toFloat(), bmp.height.toFloat())
+        if (pinta) cara(canvas, bmp.width.toFloat(), bmp.height.toFloat(), p?.boca ?: boca, p?.ojos ?: ojos)
         canvas.restoreToCount(capa)
-        if (gf > 0) aire(canvas, cx, h - alto * 0.97f, bmp.width * s, alto)
+        if (pinta) aire(canvas, cx, h - alto * 0.97f, bmp.width * s, alto)
         canvas.restore()
     }
 

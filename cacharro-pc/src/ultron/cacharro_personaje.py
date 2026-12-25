@@ -109,6 +109,9 @@ class Personaje:
         self.win.bind("<Button-3>", lambda e: menu.tk_popup(e.x_root, e.y_root))
         self.key: tuple | None = None
         self.bocas: list[Image.Image] = []  # one per mouth opening
+        self.poses: dict[str, Image.Image] = {}  # its other pictures, by moment
+        self.pose = self.pide = ""  # the moment that shows, and the one asked for
+        self.pose_t = self.pide_t = 0.0
         self.fuera = 0.0  # 0 hidden below the edge .. 1 all the way out
         self.o = 0.0
         self.pensando = 0.0
@@ -117,19 +120,28 @@ class Personaje:
 
     def _cargar(self, key: tuple) -> None:
         """Draw every mouth opening at its size, off the UI thread."""
-        self.key, self.bocas = key, []
-        _imagen, boca, tam = key
+        self.key, self.bocas, self.poses = key, [], {}
+        _imagen, boca, tam, poses = key
         x0, y0, x1, y1 = _zona()
 
         def go():
             try:
-                img = Image.open(cacharro_imagen.ruta()).convert("RGBA")
-                k = min((y1 - y0) * tam / img.height, (x1 - x0) * 0.45 / img.width)
-                img = img.resize((max(8, round(img.width * k)), max(8, round(img.height * k))), Image.LANCZOS)
+                def abre(p):  # noqa: ANN001, ANN202
+                    img = Image.open(p).convert("RGBA")
+                    k = min((y1 - y0) * tam / img.height, (x1 - x0) * 0.45 / img.width)
+                    return img.resize((max(8, round(img.width * k)), max(8, round(img.height * k))), Image.LANCZOS)
+
+                img = abre(cacharro_imagen.ruta())
+                otras = {}
+                for m, ident, _ver in poses:
+                    try:
+                        otras[m] = abre(cacharro_imagen.archivo(ident))
+                    except (OSError, ValueError):
+                        log.warning("The picture for %r is missing", m)
                 n = cacharro_imagen.LEVELS
                 out = [cacharro_imagen.abrir_boca(img, list(boca), i / (n - 1)) for i in range(n)]
                 if self.key == key:
-                    self.bocas = out
+                    self.poses, self.bocas = otras, out
             except Exception:
                 log.exception("The character couldn't be drawn")
 
@@ -145,9 +157,10 @@ class Personaje:
             capa(self.win)
 
     def frame(self, key: tuple | None, lado: str, visible: bool, state: str, nivel: float | None, color: str,
-              ojos: list | None = None, gesto: tuple | None = None) -> None:
-        """One tick. key = (picture, mouth, size), or None when the character isn't used;
-        nivel = how loud the voice is (None = not speaking); gesto = (reaction, seconds since it began)."""
+              ojos: list | None = None, gesto: tuple | None = None, pose: str = "", caras: dict | None = None) -> None:
+        """One tick. key = (picture, mouth, size, ((moment, id, version)…)), or None when the character isn't used;
+        nivel = how loud the voice is (None = not speaking); gesto = (reaction, seconds since it began);
+        pose = the moment whose picture shows; caras = {moment: {boca, ojos}}."""
         now = time.perf_counter()
         dt, self.last = min(0.1, now - self.last), now
         if key is None:
@@ -167,17 +180,28 @@ class Personaje:
         self.o += ((nivel or 0.0) - self.o) * min(1.0, dt * 25)
         self.pensando += ((state == "thinking") - self.pensando) * min(1.0, dt * 8)
         self._ver(True)
-        img = self.bocas[round(self.o * (len(self.bocas) - 1))]
+        if pose != self.pide:
+            self.pide, self.pide_t = pose, now
+        if self.pide != self.pose and now - self.pide_t > 0.12:  # not for a blink between two sentences
+            self.pose, self.pose_t = self.pide, now
+        otra = self.poses.get(self.pose)  # one of its other pictures: whole, its mouth isn't moved
+        img = otra or self.bocas[round(self.o * (len(self.bocas) - 1))]
+        boca = list(key[1])
+        if otra:
+            c = (caras or {}).get(self.pose) or {}
+            boca, ojos = c.get("boca") or [], c.get("ojos")
         w, h = img.size
         que, gt = gesto or ("", 0.0)
         g = cacharro_gestos.fuerza(gt) if que else 0.0
-        if g:
-            img = cacharro_gestos.cara(img, cacharro_gestos.puntos(w, h, list(key[1]), ojos or []), que, g, gt)
+        dibuja = g and not (otra and self.pose == que)  # with its own picture for the reaction, nothing on top
+        if dibuja:
+            img = cacharro_gestos.cara(img, cacharro_gestos.puntos(w, h, boca, ojos or []), que, g, gt)
         u = self.fuera - 1
         # comes out with a little bounce, goes in smoothly
         e = 1 + 2.2 * u**3 + 1.2 * u**2 if visible else self.fuera**2 * (3 - 2 * self.fuera)
-        sin_boca = not key[1]
-        sube = h * (0.006 * math.sin(now * 1.6) + (0.05 if sin_boca else 0.008) * self.o + (cacharro_gestos.sube(que, g, gt) if g else 0.0))
+        sin_boca = bool(otra) or not key[1]
+        salto = 0.03 * math.sin(math.pi * min(1.0, (now - self.pose_t) / 0.22))  # a hop when the picture changes
+        sube = h * (0.006 * math.sin(now * 1.6) + salto + (0.05 if sin_boca else 0.008) * self.o + (cacharro_gestos.sube(que, g, gt) if g else 0.0))
         aire = round(h * 0.16)  # room above for the bounce and the dots
         fr = Image.new("RGBA", (w, h + aire), (0, 0, 0, 0))
         dx = round((1 - min(1.0, e)) * w * 0.35) * (1 if lado == "derecha" else -1)
@@ -192,7 +216,7 @@ class Personaje:
                 cx = dx + w / 2 + (i - 1) * r * 3.4
                 d.ellipse((cx - r - 1, cy - r - 1, cx + r + 1, cy + r + 1), fill=(0, 0, 0, int(150 * self.pensando)))
                 d.ellipse((cx - r, cy - r, cx + r, cy + r), fill=rgb + (int(255 * self.pensando),))
-        if g:
+        if dibuja:
             cacharro_gestos.aire(fr, que, g, gt, dx + w / 2, dy, w, h)
         x0, _y0, x1, y1 = _zona()
         pintar(_user.GetParent(self.win.winfo_id()), fr, x1 - w if lado == "derecha" else x0, y1 - fr.height)

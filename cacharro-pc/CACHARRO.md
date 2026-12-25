@@ -50,6 +50,12 @@ El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia
 - **Historial:** está arriba, en «Historial de imágenes»; pulsa una para usarla o ✕ para borrarla. Están en `%USERPROFILE%\.openjarvis\cacharro-imagenes`.
 - En el escritorio la boca sigue el volumen real de la voz; en la ventana y en el móvil el movimiento es simulado.
 
+**Una imagen para cada momento.** En **Personalización → Una imagen para cada momento** le pones otra imagen para cuando habla, pregunta, escucha o piensa, y para cada reacción (se sonroja, triste…). Cacharro cambia solo de una a otra.
+
+- Los momentos vacíos usan la imagen normal. Si solo pones la de «Hablando», también sale al preguntar. Mientras se ve una de estas imágenes, no se le mueve la boca.
+- Cada personaje guarda las suyas: al volver a él desde el historial, vuelven con él. Borrar una imagen del historial la quita también de sus momentos.
+- Se ponen desde la ventana del PC y salen también en la bola, en la esquina y en el móvil (desde la app 1.5).
+
 **Reacciona a lo que le dices.** «Muy buen trabajo» → se sonroja; «te quiero» → corazones; un insulto o algo triste → lágrimas; un chiste → «ja, ja»; una noticia bomba → «!». Dura unos 6 segundos.
 
 - Las frases claras las reconoce el propio ordenador al momento (`cacharro_gestos.py`); el resto lo decide Gemini al contestar, sin ninguna petición de más. Con las órdenes normales no reacciona.

@@ -82,10 +82,10 @@ _EXCHANGE: dict[str, Any] = {"tu": "", "cacharro": "", "at": 0.0}
 _LOG: list[dict[str, Any]] = []
 
 DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True,
-            "imagen": 0, "imagen_id": "", "boca": [], "ojos": None, "gestos": True,
+            "imagen": 0, "imagen_id": "", "boca": [], "ojos": None, "poses": {}, "gestos": True,
             "personaje": "derecha", "personaje_tam": 0.4, "nombre": "Cacharro", "censura": None, "juego_auto": True}
 # imagen: changes whenever the picture does (0 = the sphere); imagen_id: which one of the history;
-# boca: [x, y, width], 0..1; ojos: [x, y, x, y] (None = not looked for yet); gestos: it reacts to what it's told; personaje: the corner of the desktop the picture leans out of
+# boca: [x, y, width], 0..1; ojos: [x, y, x, y] (None = not looked for yet); poses: its pictures for each moment (cacharro_imagen.poses); gestos: it reacts to what it's told; personaje: the corner of the desktop the picture leans out of
 # ("derecha", "izquierda" or "" = inside the ball); personaje_tam: its height, part of the screen's
 VOCES = {
     "es-ES-AlvaroNeural": "Álvaro (España)",
@@ -348,15 +348,17 @@ def estado(request: Request) -> dict[str, Any]:
     _guard(request)
     from ultron.server import sentinel_mode
 
-    lk = look()
+    lk, pres = look(), sentinel_mode.presence()
     return {
-        "estado": sentinel_mode.presence().get("state", "idle"),
+        "estado": pres.get("state", "idle"),
         "ultimo": dict(_EXCHANGE),
         "color": lk["color"],
         "acento": lk["acento"],
         "imagen": lk["imagen"],
         "boca": lk["boca"],
         "ojos": lk["ojos"] or [],
+        "poses": lk["poses"],
+        "pregunta": pres.get("pregunta", False),
         "gesto": _GESTO,
         "nombre": lk["nombre"],
         "juego": cacharro_extras.JUEGO,
@@ -648,6 +650,13 @@ class _Imagen(BaseModel):
     datos: str = Field(..., min_length=20, max_length=28_000_000)  # about 20 MB
 
 
+def _bytes(datos: str) -> bytes:
+    try:
+        return base64.b64decode(datos.split(",", 1)[-1])
+    except ValueError as exc:
+        raise HTTPException(400, "No puedo leer esa imagen") from exc
+
+
 @router.get("/api/cacharro/imagen")
 def imagen(request: Request) -> FileResponse:
     _guard(request)
@@ -663,14 +672,11 @@ def poner_imagen(req: _Imagen, request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
     from ultron import cacharro_imagen
 
-    try:
-        raw = base64.b64decode(req.datos.split(",", 1)[-1])
-    except ValueError as exc:
-        raise HTTPException(400, "No puedo leer esa imagen") from exc
+    raw = _bytes(req.datos)
     with _LOOK_LOCK:
         _rescatar()
         try:
-            ident, d = cacharro_imagen.anadir(raw)
+            ident, _d = cacharro_imagen.anadir(raw)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         return _usar(ident)
@@ -704,7 +710,7 @@ def _imagen_estado() -> dict[str, Any]:
     from ultron import cacharro_imagen
 
     lk = look()
-    out = {"imagen": lk["imagen"], "id": lk["imagen_id"], "boca": lk["boca"], "ojos": lk["ojos"] or [], "historial": cacharro_imagen.historial()}
+    out = {"imagen": lk["imagen"], "id": lk["imagen_id"], "boca": lk["boca"], "ojos": lk["ojos"] or [], "poses": lk["poses"], "historial": cacharro_imagen.historial()}
     if lk["imagen_id"]:
         try:
             d = cacharro_imagen.datos(lk["imagen_id"])
@@ -719,7 +725,7 @@ def _usar(ident: str) -> dict[str, Any]:
 
     d = cacharro_imagen.usar(ident)
     # always a new number, so every app fetches the picture again
-    _save_look({**look(), "imagen": time.time_ns() // 1_000_000, "imagen_id": ident, "boca": d["boca"], "ojos": cacharro_imagen.ojos(ident)})
+    _save_look({**look(), "imagen": time.time_ns() // 1_000_000, "imagen_id": ident, "boca": d["boca"], "ojos": cacharro_imagen.ojos(ident), "poses": cacharro_imagen.poses(ident)})
     return _imagen_estado()
 
 
@@ -754,7 +760,7 @@ def quitar_imagen(request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
     with _LOOK_LOCK:
         _rescatar()
-        _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": [], "ojos": None})
+        _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": [], "ojos": None, "poses": {}})
         return _imagen_estado()
 
 
@@ -774,6 +780,35 @@ def boca_imagen(req: _BuscaBoca, request: Request) -> dict[str, Any]:
     return _con_imagen(lambda i: cacharro_imagen.boca_auto(i, req.gemini))
 
 
+class _Pose(BaseModel):
+    momento: str = Field(..., max_length=12)
+    id: str = Field("", max_length=20)  # one of the history…
+    datos: str = Field("", max_length=28_000_000)  # …or a new one; neither = take it away
+
+
+@router.post("/api/cacharro/imagen/pose")
+def pose_imagen(req: _Pose, request: Request) -> dict[str, Any]:
+    """The picture the character changes to at that moment."""
+    _guard(request, json_body=True)
+    from ultron import cacharro_imagen
+
+    if req.momento not in cacharro_imagen.MOMENTOS:
+        raise HTTPException(400, "Ese momento no existe.")
+    raw = _bytes(req.datos) if req.datos else b""
+    with _LOOK_LOCK:
+        _rescatar()
+        ident = look()["imagen_id"]
+        if not ident:
+            raise HTTPException(400, "Primero pon una imagen")
+        try:
+            otra = cacharro_imagen.anadir(raw)[0] if raw else req.id
+            cacharro_imagen.poner_pose(ident, req.momento, otra)
+            _save_look({**look(), "poses": cacharro_imagen.poses(ident)})
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return _imagen_estado()
+
+
 @router.get("/api/cacharro/imagenes")
 def imagenes(request: Request) -> dict[str, Any]:
     _guard(request)
@@ -791,6 +826,18 @@ def mini_imagen(ident: str, request: Request) -> Response:
         return Response(cacharro_imagen.miniatura(ident), media_type="image/png", headers={"Cache-Control": "no-store"})
     except (ValueError, OSError) as exc:
         raise HTTPException(404, "Esa imagen ya no está") from exc
+
+
+@router.get("/api/cacharro/imagenes/{ident}/entera")
+def imagen_entera(ident: str, request: Request) -> FileResponse:
+    _guard(request)
+    from ultron import cacharro_imagen
+
+    try:
+        p = cacharro_imagen.archivo(ident)
+    except ValueError as exc:
+        raise HTTPException(404, "Esa imagen ya no está") from exc
+    return FileResponse(p, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.post("/api/cacharro/imagenes/usar")
@@ -816,8 +863,10 @@ def borrar_imagen(req: _ImagenId, request: Request) -> dict[str, Any]:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
         if look()["imagen_id"] == req.id:  # it was the one showing: back to the sphere
-            _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": [], "ojos": None})
+            _save_look({**look(), "imagen": 0, "imagen_id": "", "boca": [], "ojos": None, "poses": {}})
             cacharro_imagen.ruta().unlink(missing_ok=True)
+        elif look()["imagen_id"]:  # it may have been one of its moments
+            _save_look({**look(), "poses": cacharro_imagen.poses(look()["imagen_id"])})
         return _imagen_estado()
 
 

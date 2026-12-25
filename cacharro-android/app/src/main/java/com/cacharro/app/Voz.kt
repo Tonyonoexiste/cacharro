@@ -13,11 +13,14 @@ object Voz {
     private var player: MediaPlayer? = null
     private var tts: TextToSpeech? = null
     private var fin: (() -> Unit)? = null
+    /** Lo que está diciendo acaba en pregunta. */
+    @Volatile var pregunta = false
 
     /** Bloquea mientras trae la voz: úsala fuera del hilo principal. alAcabar se llama una sola vez. */
     fun decir(ctx: Context, texto: String, reserva: TextToSpeech?, alAcabar: () -> Unit) {
         callar()
         val limpio = hablable(texto)
+        pregunta = limpio.trimEnd().endsWith("?")
         val t = synchronized(this) { fin = alAcabar; ++turno }
         if (limpio.isEmpty()) { acaba(t); return }
         val f = File(ctx.cacheDir, "voz$t.mp3")

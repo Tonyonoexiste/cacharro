@@ -249,6 +249,7 @@ class MainActivity : Activity() {
             st == "preparando" || st == "descargando voz" -> "starting"
             else -> "idle"
         }
+        sphere.pregunta = Voz.pregunta
         status.text = when {
             dictating -> "Te escucho…"
             asking -> "Pensando…"
@@ -447,6 +448,7 @@ class MainActivity : Activity() {
     /** Lo que dice el PC: qué imagen hay y dónde tiene la boca. La descarga solo si ha cambiado. */
     private fun aplicarImagen(d: JSONObject) {
         if (!d.has("imagen")) return
+        aplicarPoses(d.optJSONObject("poses") ?: JSONObject())
         val ver = d.optLong("imagen")
         val boca = d.optJSONArray("boca") ?: org.json.JSONArray()
         if (ver == imgVer) {
@@ -473,6 +475,30 @@ class MainActivity : Activity() {
                     Cacharro.setImagen(this, ver, boca.toString()); pintaBoca()
                 }
             }
+        }
+    }
+
+    // las imágenes para cada momento: se eligen en el PC; aquí se guardan para no bajarlas cada vez
+    private var posesVer = ""
+    private var posesBajando = false
+
+    private fun aplicarPoses(p: JSONObject) {
+        val ver = p.toString()
+        if (ver == posesVer || posesBajando) return
+        posesBajando = true
+        thread {
+            val dir = java.io.File(filesDir, "poses").apply { mkdirs() }
+            val out = HashMap<String, SphereView.Pose>(); val usados = HashSet<String>(); val vistas = HashMap<String, Bitmap>(); var bien = true
+            fun nums(a: org.json.JSONArray?) = FloatArray(a?.length() ?: 0) { a!!.getDouble(it).toFloat() }
+            for (m in p.keys()) try {
+                val q = p.getJSONObject(m); val id = q.getString("id"); val f = java.io.File(dir, "$id-${q.getLong("ver")}.png")
+                usados += f.name
+                if (!f.exists()) f.writeBytes(Cacharro.imagen(this, "imagenes/$id/entera"))
+                val bmp = vistas[f.name] ?: BitmapFactory.decodeFile(f.path)
+                if (bmp == null) { f.delete(); bien = false } else { vistas[f.name] = bmp; out[m] = SphereView.Pose(bmp, nums(q.optJSONArray("boca")), nums(q.optJSONArray("ojos"))) }
+            } catch (_: Exception) { bien = false }  // se vuelve a intentar en la próxima consulta
+            if (bien) dir.listFiles()?.filter { it.name !in usados }?.forEach { it.delete() }
+            runOnUiThread { posesBajando = false; if (bien) posesVer = ver; sphere.poses = out; mini.poses = out }
         }
     }
 

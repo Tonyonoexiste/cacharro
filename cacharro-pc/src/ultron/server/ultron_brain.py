@@ -2494,7 +2494,7 @@ def ultron_presence_set(request: Request, body: dict[str, Any]) -> dict[str, Any
     _check(request, json_body=True)
     from ultron.server import sentinel_mode
 
-    sentinel_mode.set_presence(str(body.get("state", "idle"))[:20])
+    sentinel_mode.set_presence(str(body.get("state", "idle"))[:20], body.get("pregunta") is True)
     return {"ok": True}
 
 

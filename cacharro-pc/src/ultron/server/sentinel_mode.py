@@ -33,7 +33,7 @@ TOOLS = [
 NAMES = {t["function"]["name"] for t in TOOLS}
 
 _FILE = get_config_dir() / "ultron-look.json"
-_presence = {"state": "idle", "at": 0.0}
+_presence = {"state": "idle", "at": 0.0, "pregunta": False}
 
 
 def look() -> str:
@@ -48,14 +48,15 @@ def set_look(value: str) -> None:
     _FILE.write_text(json.dumps({"look": value}))
 
 
-def set_presence(state: str) -> None:
-    _presence.update(state=state, at=time.time())
+def set_presence(state: str, pregunta: bool = False) -> None:
+    """pregunta: what it is saying now is a question."""
+    _presence.update(state=state, at=time.time(), pregunta=pregunta)
 
 
 def presence() -> dict[str, Any]:
     # A desktop app that stopped reporting is treated as idle.
     fresh = time.time() - _presence["at"] < 120
-    return {"state": _presence["state"] if fresh else "idle", "look": look()}
+    return {"state": _presence["state"] if fresh else "idle", "look": look(), "pregunta": fresh and _presence["pregunta"]}
 
 
 def run(name: str, args: dict[str, Any], said: str) -> str:

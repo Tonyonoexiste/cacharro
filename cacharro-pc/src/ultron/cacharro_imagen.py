@@ -19,6 +19,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageOps
 
+from ultron.cacharro_gestos import GESTOS
+
 MAX_SIDE = 800
 MAX_PIXELS = 50_000_000
 DARK = (38, 8, 12)  # inside of the mouth
@@ -64,6 +66,17 @@ def _esquinas(img: Image.Image) -> Image.Image:
 # -- the history: <config>/cacharro-imagenes/<id>/ with original.png, imagen.png and datos.json ------
 # datos.json: boca and ojos (in fractions of imagen.png), sin_fondo, recortable (it came with a background)
 # and caja, the part of the original that imagen.png shows. The picture in use is also copied to ruta().
+# poses: {moment: id}, other pictures of the history that this character changes to at each moment.
+
+MOMENTOS = ("habla", "pregunta", "escucha", "piensa", *GESTOS)
+_CUANDO = {"speaking": ("habla",), "follow": ("pregunta", "escucha"), "hearing": ("escucha",), "thinking": ("piensa",)}
+
+
+def momento(state: str, pregunta: bool, gesto: str, poses: dict) -> str:
+    """Which of its other pictures shows now ("" = its normal one). A reaction wins; without a
+    picture for asking, the talking one. The page and the Android app choose the same way."""
+    m = (gesto, *(("pregunta",) if state == "speaking" and pregunta else ()), *_CUANDO.get(state, ()))
+    return next((x for x in m if x and x in poses), "")
 
 
 def carpeta() -> Path:
@@ -207,6 +220,34 @@ def usar(ident: str) -> dict:
     return d
 
 
+def archivo(ident: str) -> Path:
+    return _dir(ident) / "imagen.png"
+
+
+def poner_pose(ident: str, cuando: str, otra: str) -> None:
+    """The picture `otra` for that moment of the character `ident` ("" = none)."""
+    if cuando not in MOMENTOS:
+        raise ValueError("Ese momento no existe.")
+    d = datos(ident)
+    p = {k: v for k, v in (d.get("poses") or {}).items() if k != cuando}
+    if otra:
+        _dir(otra)
+        p[cuando] = otra
+    _escribir(ident, {**d, "poses": p})
+
+
+def poses(ident: str) -> dict[str, dict]:
+    """{moment: {id, ver, boca, ojos}}, without the ones deleted from the history. ver changes with the picture."""
+    out = {}
+    for m, i in (datos(ident).get("poses") or {}).items():
+        try:
+            d = datos(i)
+            out[m] = {"id": i, "ver": archivo(i).stat().st_mtime_ns // 1_000_000, "boca": d.get("boca") or [], "ojos": d.get("ojos") or []}
+        except (ValueError, OSError):
+            continue
+    return out
+
+
 def historial() -> list[str]:
     try:
         ids = [p.name for p in carpeta().iterdir() if p.name.isdigit() and (p / "datos.json").exists()]
@@ -266,10 +307,10 @@ def _rgb(h: str) -> tuple[int, int, int]:
     return tuple(int(h[i : i + 2], 16) for i in (1, 3, 5))
 
 
-def frames(state: str, size: int, color: str, accent: str, boca: list[float]) -> list[Image.Image]:
+def frames(state: str, size: int, color: str, accent: str, boca: list[float], pose: str = "") -> list[Image.Image]:
     """The floating ball's frames. "speaking" gives one per mouth opening (LEVELS of them),
-    picked by how loud the voice is; the other states are loops."""
-    base = Image.open(ruta()).convert("RGBA")
+    picked by how loud the voice is; the other states are loops. pose = another picture of the history."""
+    base = Image.open(archivo(pose) if pose else ruta()).convert("RGBA")
     S = size * 2
     base.thumbnail((round(S * 0.84), round(S * 0.84)), Image.LANCZOS)
     talking = state == "speaking"

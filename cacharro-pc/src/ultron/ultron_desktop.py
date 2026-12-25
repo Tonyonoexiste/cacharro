@@ -49,7 +49,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import httpx
 import numpy as np
 
-from ultron import cacharro_censura, cacharro_gestos, cacharro_juego, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
+from ultron import cacharro_censura, cacharro_gestos, cacharro_imagen, cacharro_juego, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
 from ultron.core.paths import get_config_dir
 
 # Cacharro: the venv may live outside the code folder (e.g. %USERPROFILE%\.openjarvis\venv,
@@ -367,12 +367,12 @@ def autostart_on() -> bool:
 # -- presence ------------------------------------------------------------------------------
 
 
-def report_state(state: str) -> None:
+def report_state(state: str, pregunta: bool = False) -> None:
     """Tell the API our voice state, so the humanoid look in the Ultron window follows it."""
 
     def post():
         try:
-            httpx.post(f"{API}/v1/ultron/presence", json={"state": state}, timeout=2)
+            httpx.post(f"{API}/v1/ultron/presence", json={"state": state, "pregunta": pregunta}, timeout=2)
         except Exception:
             pass
 
@@ -414,6 +414,7 @@ class Mouth:
         self.busy = False
         self.en_juego = False  # Cacharro: game mode: no voices made on the graphics card
         self.last_spoke = 0.0
+        self.pregunta = False  # Cacharro: what it is saying now ends in a question
         self.level: float | None = None  # Cacharro: how loud it is speaking now, 0..1 (moves the picture's mouth)
         self.said: collections.deque = collections.deque(maxlen=8)  # (time, sentence)
         self._sapi = None
@@ -559,6 +560,7 @@ class Mouth:
             if gen != self.gen:
                 continue
             self.busy = True
+            self.pregunta = text.rstrip(" \"»)").endswith("?")
             self.said.append((time.time(), text))
             try:
                 if gen == self.gen:
@@ -569,7 +571,7 @@ class Mouth:
             except Exception:
                 log.warning("Speaking failed", exc_info=True)
             finally:
-                self.busy = False
+                self.busy = self.pregunta = False
                 self.level = None
                 self.last_spoke = time.time()
 
@@ -1244,7 +1246,10 @@ class Widget:
 
     def _look_key(self) -> tuple:
         s = self.app.s
-        return s.get("orb_color", PALETA_DEFECTO), s.get("imagen"), tuple(s.get("boca") or ())
+        return s.get("orb_color", PALETA_DEFECTO), s.get("imagen"), tuple(s.get("boca") or ()), self._poses_key()
+
+    def _poses_key(self) -> tuple:
+        return tuple(sorted((m, p["id"], p["ver"]) for m, p in (self.app.s.get("poses") or {}).items()))
 
     def _recolor(self) -> None:
         """(Re)draw every look in the chosen colour, off the UI thread (takes a few seconds)."""
@@ -1282,6 +1287,14 @@ class Widget:
                         except Exception:
                             log.exception("The picture couldn't be drawn; using the sphere")
                     pil[st] = orb_frames(st, self.SIZE, color)
+                for m, ident, _ver in key[3] if imagen else ():  # its pictures for each moment
+                    if self.color != key:
+                        return
+                    st = {"habla": "speaking", "pregunta": "speaking", "escucha": "hearing", "piensa": "thinking"}.get(m, "idle")
+                    try:
+                        pil["m:" + m] = cacharro_imagen.frames(st, self.SIZE, *(pal or ("#ff2a1f", "#ff9a1e")), [], ident)
+                    except Exception:
+                        log.exception("The picture for %r couldn't be drawn", m)
             except Exception:
                 log.exception("Orb rendering failed")
 
@@ -1388,20 +1401,22 @@ class Widget:
             img = con
         cacharro_personaje.pintar(self.hwnd, img, *self.pos, self.op)
 
-    def _con_gesto(self, img, que: str, g: float, t: float):  # noqa: ANN001, ANN202
+    def _con_gesto(self, img, que: str, g: float, t: float, pose: dict | None = None):  # noqa: ANN001, ANN202
         """Cacharro: the picture inside the ball, blushing. It sits as cacharro_imagen.frames puts it."""
         s, S = self.app.s, self.SIZE
-        if getattr(self, "_medida", (None,))[0] != s["imagen"]:
+        cual = (s["imagen"], (pose or {}).get("id"), (pose or {}).get("ver"))
+        if getattr(self, "_medida", (None,))[0] != cual:
             from PIL import Image
 
             from ultron import cacharro_imagen
 
-            w, h = Image.open(cacharro_imagen.ruta()).size
+            w, h = Image.open(cacharro_imagen.archivo(pose["id"]) if pose else cacharro_imagen.ruta()).size
             k = S * 0.84 * 0.98 / max(w, h)
-            self._medida = (s["imagen"], w * k, h * k)
+            self._medida = (cual, w * k, h * k)
         _, w, h = self._medida
         ox, oy = (S - w) / 2, (S - h) / 2
-        p = cacharro_gestos.puntos(w, h, list(s.get("boca") or []), s.get("ojos") or [])
+        c = pose or s
+        p = cacharro_gestos.puntos(w, h, list(c.get("boca") or []), c.get("ojos") or [])
         if p:
             p["ojos"] = [(x + ox, y + oy) for x, y in p["ojos"]]
             p["mofletes"] = [(x + ox, y + oy) for x, y in p["mofletes"]]
@@ -1440,6 +1455,8 @@ class Widget:
         # Cacharro: with a picture, the character leans out of a corner instead of the ball
         s = self.app.s
         lado = s.get("personaje", "derecha") if s.get("imagen") else ""
+        poses = (s.get("poses") or {}) if s.get("imagen") else {}
+        pose = cacharro_imagen.momento("speaking" if self.app.mouth.busy else state, self.app.mouth.pregunta, gesto[0] if gesto else "", poses)
         nivel = None
         if state == "speaking" or self.app.mouth.busy:
             nivel = self.app.mouth.level
@@ -1447,16 +1464,17 @@ class Widget:
                 nivel = abs(math.sin(time.time() * 11))
         try:
             self.personaje.frame(
-                (s["imagen"], tuple(s.get("boca") or ()), s.get("personaje_tam", 0.4)) if lado else None,
+                (s["imagen"], tuple(s.get("boca") or ()), s.get("personaje_tam", 0.4), self._poses_key()) if lado else None,
                 lado, visible, state, nivel, (paleta(s.get("orb_color")) or ("", "#ff9a1e"))[1],
-                s.get("ojos"), gesto,
+                s.get("ojos"), gesto, pose, poses,
             )
         except Exception:
             log.exception("The character failed; back to the ball")
             s["personaje"] = lado = ""
         visible = visible and not lado
         # the idle look stands in until this state's frames are drawn
-        frames = self.pil.get(state) or self.pil.get("idle")
+        otra = self.pil.get("m:" + pose) if pose else None
+        frames = otra or self.pil.get(state) or self.pil.get("idle")
         quiere = self.ALPHA[state] if visible and frames else 0.0
         self.op += max(-0.16, min(0.16, quiere - self.op))  # fades in and out in about 0.25 s
         if (self.op > 0) != self.shown:
@@ -1473,15 +1491,15 @@ class Widget:
             if frames:
                 self.tick += 1  # Cacharro: 25 fps, every frame (the loops are long enough to be calm)
                 i = self.tick % len(frames)
-                if state == "speaking" and self.app.s.get("imagen") and state in self.pil:
+                if state == "speaking" and self.app.s.get("imagen") and len(frames) == cacharro_imagen.LEVELS:
                     lv = self.app.mouth.level  # the mouth follows the voice (closed between sentences)
                     if lv is None:
                         lv = abs(math.sin(self.tick * 0.45)) if self.app.mouth.busy else 0.0
                     i = min(len(frames) - 1, round(lv * (len(frames) - 1)))
                 self.ahora = frames[i]
-                if gesto:
+                if gesto and not (otra and pose == que):  # with its own picture for it, nothing on top
                     g = cacharro_gestos.fuerza(gt)
-                    self.ahora = self._con_gesto(self.ahora, que, g, gt)
+                    self.ahora = self._con_gesto(self.ahora, que, g, gt, poses[pose] if otra else None)
             self._pintar()
         self.root.after(500 if self.app.juego.activo and not self.shown else 40, self._frame)
 
@@ -1495,6 +1513,7 @@ class Widget:
 class UltronApp:
     gesto: tuple[str, float] = ("", 0.0)  # Cacharro: the reaction it's showing and since when
     _gesto_at = 0.0
+    _pregunta = False
 
     def _rgb_state(self, state: str) -> tuple[int, int, int]:
         pal = paleta(self.s.get("orb_color"))
@@ -1567,10 +1586,16 @@ class UltronApp:
         return img
 
     def set_state(self, state: str) -> None:
-        if state == self.state or self.icon is None:
+        if self.icon is None:
             return
-        self.state = state
-        report_state(state)
+        pregunta = state == "speaking" and self.mouth.pregunta
+        if state == self.state:
+            if pregunta != self._pregunta:
+                self._pregunta = pregunta
+                report_state(state, pregunta)
+            return
+        self.state, self._pregunta = state, pregunta
+        report_state(state, pregunta)
         self.icon.icon = self._image(self._rgb_state(state))
         self.icon.title = cacharro_nombre.poner(self.TIPS[state])
 
@@ -1615,6 +1640,7 @@ class UltronApp:
                     self.s["widget_name"] = c.get("bola_nombre", True) is not False
                     self.s["boca"], self.s["imagen"] = c.get("boca") or [], c.get("imagen") or 0
                     self.s["ojos"], self.s["gestos"] = c.get("ojos") or [], c.get("gestos", True)
+                    self.s["poses"] = c.get("poses") or {}
                     self._gesto_servidor(c.get("gesto") or {})
                     self.s["personaje"], self.s["personaje_tam"] = c.get("personaje", "derecha"), c.get("personaje_tam", 0.4)
                     if "bola" in c and bool(c["bola"]) != self.s.get("widget", True):
