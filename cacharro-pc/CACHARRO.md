@@ -141,6 +141,7 @@ Al abrir un juego, Cacharro suelta la tarjeta gráfica (unos 0,9 GB), cierra las
 ## Música, listas y rutinas
 
 - **Canciones:** «ponme La Flaca de Jarabe de Palo», «pon Despacito en YouTube». Usa la app de Spotify si está instalada (con Premium suena la canción exacta) y, si no puede, YouTube. «Para la música» la pausa.
+- **Programas:** «abre WhatsApp», «abre Spotify y Discord», «cierra la calculadora» (pregunta antes). Encuentra todo lo instalado, también lo de la Tienda de Windows y los juegos; si no lo está y es una web conocida («abre Netflix»), abre la web.
 - **Memoria:** «acuérdate de que me llamo Ana», «¿cómo me llamo?», «¿qué recuerdas de mí?», «olvida que me gusta el café». No se borra al cerrarlo; se ve y se cambia en la pestaña **Memoria**.
 - **Lista de la compra:** «apunta leche, huevos y pan», «¿qué hay en la lista de la compra?», «quita el pan de la lista», «vacía la lista de la compra».
 - **Notas:** «apunta una nota: el fontanero viene el martes», «léeme mis notas».

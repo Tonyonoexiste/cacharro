@@ -1099,6 +1099,34 @@ def _vol(m: re.Match[str]) -> tuple[str, dict[str, Any]]:
     return "media_control", {"action": "volume_down" if baja else "volume_up"}
 
 
+def _abre(que: str) -> Any:
+    """An installed app, a well-known web page, or several: «WhatsApp y Spotify»."""
+    import webbrowser
+
+    from ultron.server import cacharro_apps, cacharro_extras, pc_control
+
+    if pc_control.conoce(que):
+        return "open_app", {"name": que}
+    cosas = [c for c in re.split(r"\s*,\s*|\s+(?:y|e)\s+", que) if c]
+    if not all(pc_control.conoce(c) or cacharro_apps.web(c) for c in cosas) or len(cosas) > 5:
+        return None
+    dicho = []
+    for c in cosas:
+        if pc_control.conoce(c):
+            dicho.append(pc_control.run("open_app", {"name": c}, que).removeprefix("Abierto: ").rstrip("."))
+        else:
+            webbrowser.open(cacharro_apps.web(c))
+            dicho.append(re.sub(r"^(el|la) ", "", c, flags=re.I))
+    return f"Abierto: {cacharro_extras._y(dicho)}."
+
+
+def _cierra(que: str) -> tuple[str, dict[str, Any]] | None:
+    """Only an app that is open now; «cierra la pestaña» is for the AI. It asks before closing."""
+    from ultron.server import pc_control
+
+    return ("close_app", {"name": que}) if pc_control.conoce(que) and pc_control._match_processes(que) else None
+
+
 # Cacharro: órdenes instantáneas en español (sin gastar Gemini). Van antes que las inglesas.
 _INSTANT_ES: list[tuple[re.Pattern[str], Any]] = [
     (re.compile(r"(qu[eé] (a)?hora es|dime la hora|la hora)( por favor)?\??", re.I), lambda m: _hora_es()),
@@ -1134,8 +1162,9 @@ _INSTANT_ES: list[tuple[re.Pattern[str], Any]] = [
     (cacharro_nombre.CAMBIAR, lambda m: _llamarse(m.group("n"))),
     (re.compile(r"(olvida|borra) mi voz", re.I), lambda m: _forget_voice()),
     (re.compile(r"(aprende|graba|memoriza|configura) mi voz", re.I), lambda m: _voice_setup()),
-    (re.compile(r"(abre|abrir|lanza|arranca|inicia|ejecuta) (el |la |los |las )?([a-z][a-z ]{1,30})", re.I),
-     lambda m: ("open_app", {"name": m.group(3).strip()})),
+    (re.compile(r"(?:(?:me )?abres|[aá]bre(?:me)?|abrir(?:me)?|lanza|arranca|inicia|ejecuta|open|launch|start) (?P<n>\w[\w .,+&'®-]{1,80})", re.I),
+     lambda m: _abre(m.group("n").strip())),
+    (re.compile(r"(?:ci[eé]rra(?:me)?|cerrar) (?P<n>\w[\w .+&'®-]{1,45})", re.I), lambda m: _cierra(m.group("n").strip())),
 ]
 
 
@@ -1405,7 +1434,7 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 
 def _instant(conv: str, said: str) -> str | None:
-    text = _FILLER.sub("", cacharro_nombre.quitar(said.strip()))
+    text = _FILLER.sub("", cacharro_nombre.quitar(said.strip()).replace("++", " plus plus"))  # Notepad++ isn't Notepad
     from ultron.server import cacharro_extras, cacharro_luces, cacharro_memoria
 
     for pat, act in [*cacharro_memoria.INSTANT, *cacharro_extras.INSTANT, *cacharro_luces.INSTANT, *_INSTANT]:
@@ -1421,12 +1450,8 @@ def _instant(conv: str, said: str) -> str | None:
         if name == "open_app":
             from ultron.server import pc_control
 
-            key = args["name"].lower()
-            # Only well-known apps; anything else ("open wikipedia and press F12") needs the model.
-            if (
-                key not in pc_control._ALIASES
-                and key not in pc_control._start_menu_shortcuts()
-            ):
+            # Only installed apps; anything else ("open wikipedia and press F12") needs the model.
+            if not pc_control.conoce(args["name"]):
                 return None
         result = _run_tool(conv, name, args, said)
         if name == "desktop_keys" and result.startswith("Pressed"):

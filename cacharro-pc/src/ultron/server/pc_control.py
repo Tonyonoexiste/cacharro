@@ -22,6 +22,8 @@ from urllib.parse import quote_plus, urlparse
 
 import psutil
 
+from ultron.server import cacharro_apps
+
 # site -> when open_website last opened it. ponytail: time only; a tab closed
 # within 3 minutes is "still open" until then.
 _OPENED: dict[str, float] = {}
@@ -59,7 +61,7 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "open_app",
-            "description": "Open/launch an app on the user's PC by name (e.g. Chrome, Edge, Notepad, VS Code, Spotify, Calculator, File Explorer, Settings).",
+            "description": "Open/launch an app on the user's PC by name (e.g. WhatsApp, Chrome, Spotify, a game, Bloc de notas, Configuración): anything installed, Microsoft Store apps too.",
             "parameters": {
                 "type": "object",
                 "properties": {"name": {"type": "string"}},
@@ -207,34 +209,43 @@ _ALIASES = {
 # -- helpers -------------------------------------------------------------------
 
 
-def _start_menu_shortcuts() -> dict[str, Path]:
-    roots = [
-        Path(os.environ.get("ProgramData", r"C:\ProgramData"))
-        / r"Microsoft\Windows\Start Menu\Programs",
-        Path(os.environ.get("APPDATA", "")) / r"Microsoft\Windows\Start Menu\Programs",
-    ]
-    found: dict[str, Path] = {}
-    for root in roots:
-        if root.exists():
-            for lnk in root.rglob("*.lnk"):
-                found.setdefault(lnk.stem.lower(), lnk)
-    return found
+def conoce(dicho: str) -> bool:
+    """An installed app, without a doubt: it can be opened at once, without asking the AI."""
+    return cacharro_apps.limpia(dicho) in _ALIASES or cacharro_apps.busca(dicho, aproximado=False) is not None
+
+
+# the program behind some aliases has another name
+_PROCESO = {"calc": "calculatorapp", "ms-settings:": "systemsettings", "wt": "windowsterminal", "control": "control"}
 
 
 def _match_processes(name: str) -> list[psutil.Process]:
     """Running user apps whose exe or friendly name matches *name*."""
     from ultron.server.app_tracker import _NAMES
 
-    want = name.lower().strip().removesuffix(".exe")
-    exe_targets = {k for k, v in _NAMES.items() if want in v.lower() or want == k}
-    exe_targets.add(_ALIASES.get(want, want))
+    want = cacharro_apps.limpia(name.lower().strip().removesuffix(".exe"))
+    if len(want) < 2:
+        return []
+    exe_targets = {k for k, v in _NAMES.items() if re.search(rf"\b{re.escape(want)}\b", v.lower()) or want == k}
+    alias = _ALIASES.get(want, want)
+    exe_targets.add(_PROCESO.get(alias, alias))
+    app = cacharro_apps.busca(name, aproximado=False)
+    paquete = cacharro_apps.familia(app) if app else None
+    if app and app.id.lower().endswith(".exe"):
+        exe_targets.add(app.id.rsplit("\\", 1)[-1][:-4].lower())
     procs = []
     for p in psutil.process_iter(["name", "username"]):
         exe = (p.info["name"] or "").lower().removesuffix(".exe")
         if exe in _PROTECTED or not p.info.get("username"):
             continue
-        if exe in exe_targets or (len(want) >= 4 and want in exe):
+        if exe in exe_targets or (len(want) >= 4 and want.replace(" ", "") in exe):
             procs.append(p)
+        elif paquete:  # a Store app: its programs live in its package's folder
+            try:
+                ruta = p.exe().lower()
+            except (psutil.Error, OSError):
+                continue
+            if paquete[0] in ruta and paquete[1] in ruta:
+                procs.append(p)
     return procs
 
 
@@ -302,27 +313,32 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
     """Run a tool. Returns a result, or {"confirm": text, "action": ..., "args": ...}."""
     if name == "open_app":
         target = str(args.get("name", "")).strip()
-        # "the Edge browser", "Calculator app" -> "edge", "calculator"
-        key = re.sub(
-            r"^(the|my)\s+|\s+(browser|app|application|program)$", "", target.lower()
-        ).strip()
+        key = cacharro_apps.limpia(target)
+        app = cacharro_apps.busca(target, aproximado=False) if key not in _ALIASES else None
         # Already open? Bring it forward rather than start one more copy each time.
-        if not re.search(r"\bnew\b|\banother\b", said, re.I) and (
-            hwnd := _running(key)
-        ):
-            from ultron.server.desktop_control import focus
+        # (Two letters are inside too many names: "ea" is in "steam".)
+        if not re.search(r"\b(new|another|otr[ao]|nuev[ao])\b", said, re.I):
+            nombres = [n for n in dict.fromkeys((app.nombre.lower() if app else "", key)) if len(n) >= 4]
+            if hwnd := next((h for n in nombres if (h := _running(n))), None):
+                from ultron.server.desktop_control import focus
 
-            focus(hwnd)
-            return f"Abierto: {target}."
+                focus(hwnd)
+                return f"Abierto: {app.nombre if app else target}."
         if key in _ALIASES:
-            os.startfile(_ALIASES[key])  # noqa: S606 -- fixed allow-list target
-            return f"Abierto: {target}."
-        lnks = _start_menu_shortcuts()
-        hit = lnks.get(key) or next((p for n, p in lnks.items() if key in n), None)
-        if hit:
-            os.startfile(str(hit))  # noqa: S606 -- a Start Menu shortcut
-            return f"Abierto: {hit.stem}."
-        return f"No encuentro ningún programa que se llame {target}."
+            try:
+                os.startfile(_ALIASES[key])  # noqa: S606 -- fixed allow-list target
+                return f"Abierto: {target}."
+            except OSError:  # e.g. VS Code isn't on the PATH: look it up like any other
+                pass
+        app = app or cacharro_apps.busca(target)
+        if app is None:
+            return (f"No encuentro ningún programa que se llame {target}. (If it is a well-known website or service, "
+                    "open it with open_website instead; otherwise tell the user it isn't installed.)")
+        try:
+            cacharro_apps.abre(app)
+        except OSError as exc:
+            return f"Windows no me deja abrir {app.nombre}: {exc.strerror or exc}"
+        return f"Abierto: {app.nombre}."
 
     if name == "open_website":
         raw = str(args.get("url_or_search", "")).strip()[:300]
@@ -354,7 +370,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return f"Opened {host}."
         # Not named by the user: could be injected (data exfiltration via URL).
         return {
-            "confirm": f"I'd like to open {host}. Say yes to open it, or cancel.",
+            "confirm": f"Voy a abrir {host}. ¿Lo abro? Di sí o cancela.",
             "action": "open_url",
             "args": {"url": url},
         }
@@ -385,11 +401,11 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         target = str(args.get("name", "")).strip()
         procs = _match_processes(target)
         if not procs:
-            return f"{target} isn't running (or it's a protected system app I won't close)."
-        exe = procs[0].info["name"].removesuffix(".exe")
+            return f"{target} no está abierto, o es una parte de Windows que no puedo cerrar."
+        app = cacharro_apps.busca(target, aproximado=False)
+        exe = app.nombre if app else procs[0].info["name"].removesuffix(".exe")
         return {
-            "confirm": f"I'm about to close {exe} ({len(procs)} process{'es' if len(procs) > 1 else ''}). "
-            "Unsaved work there may be lost. Say yes to close it, or cancel.",
+            "confirm": f"Voy a cerrar {exe}. Si tienes algo sin guardar, se puede perder. ¿Lo cierro? Di sí o cancela.",
             "action": "close_app",
             "args": {"name": target},
         }
@@ -401,10 +417,10 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             s, c = _dir_size(d, cutoff)
             total, count = total + s, count + c
         if not count:
-            return "There are no old temp files to clean."
+            return "No hay archivos temporales viejos que borrar."
         return {
-            "confirm": f"I can delete {count} temp files older than a day, freeing about {total / 2**20:.0f} MB. "
-            "Say yes to clean them, or cancel.",
+            "confirm": f"Puedo borrar {count} archivos temporales de hace más de un día y liberar unos {total / 2**20:.0f} megas. "
+            "¿Los borro? Di sí o cancela.",
             "action": "clean_temp",
             "args": {},
         }
@@ -423,9 +439,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return f"No startup app matches {target}."
         if hit["scope"] == "HKLM":
             return f"{hit['name']} is set for all users; changing it needs administrator rights, so use Task Manager > Startup apps."
-        verb = "enable" if enable else "disable"
+        verb = "se abra" if enable else "deje de abrirse"
         return {
-            "confirm": f"I'm about to {verb} {hit['name']} starting with Windows. Say yes to confirm, or cancel.",
+            "confirm": f"Voy a hacer que {hit['name']} {verb} al encender el ordenador. ¿Lo hago? Di sí o cancela.",
             "action": "set_startup",
             "args": {"name": hit["name"], "enabled": enable},
         }
@@ -437,7 +453,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
     """Run a user-approved action prepared by run()."""
     if action == "open_url":
         webbrowser.open(args["url"])
-        return f"Opened {urlparse(args['url']).hostname}."
+        return f"Abierto: {urlparse(args['url']).hostname}."
 
     if action == "close_app":
         procs = _match_processes(args["name"])
@@ -448,9 +464,9 @@ def execute(action: str, args: dict[str, Any]) -> str:
                 pass
         _gone, alive = psutil.wait_procs(procs, timeout=5)
         return (
-            f"Closed {args['name']}."
+            f"Cerrado: {args['name']}."
             if not alive
-            else f"Asked {args['name']} to close; {len(alive)} process(es) are still running."
+            else f"Le he pedido a {args['name']} que se cierre, pero sigue abierto."
         )
 
     if action == "clean_temp":
@@ -468,7 +484,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
                             deleted += 1
                     except OSError:
                         pass  # in use or protected: skip
-        return f"Done. Deleted {deleted} temp files and freed about {freed / 2**20:.0f} MB. Files in use were skipped."
+        return f"Hecho. He borrado {deleted} archivos temporales y liberado unos {freed / 2**20:.0f} megas."
 
     if action == "set_startup":
         import winreg
@@ -476,7 +492,7 @@ def execute(action: str, args: dict[str, Any]) -> str:
         flag = (b"\x02" if args["enabled"] else b"\x03") + b"\x00" * 11
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, _APPROVED) as k:
             winreg.SetValueEx(k, args["name"], 0, winreg.REG_BINARY, flag)
-        return f"{args['name']} will {'now' if args['enabled'] else 'no longer'} start with Windows."
+        return f"Hecho: {args['name']} {'se abrirá' if args['enabled'] else 'ya no se abrirá'} al encender el ordenador."
 
     return f"Unknown action {action}"
 
