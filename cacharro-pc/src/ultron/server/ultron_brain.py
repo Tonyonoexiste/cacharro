@@ -25,7 +25,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ultron import cacharro_gestos, cacharro_nombre, cacharro_pantalla
+from ultron import cacharro_caracter, cacharro_gestos, cacharro_nombre, cacharro_pantalla
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -618,6 +618,15 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     return _local(messages)
 
 
+def _un_system(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Cacharro: every system message in one, first. Gemini obeys only the LAST one it gets and
+    silently drops the others (the rules, the memory and the personality were lost)."""
+    sis = [m["content"] for m in messages if m.get("role") == "system" and m.get("content")]
+    if len(sis) < 2:
+        return messages
+    return [{"role": "system", "content": "\n\n".join(sis)}, *(m for m in messages if m.get("role") != "system")]
+
+
 def _chat_stream(  # -> Generator[str, None, dict]
     messages: list[dict[str, Any]],
     own_browser: bool = True,
@@ -629,7 +638,7 @@ def _chat_stream(  # -> Generator[str, None, dict]
     url, headers, model_id = _endpoint(model)
     body = {
         "model": model_id,
-        "messages": messages,
+        "messages": _un_system(messages),
         "max_tokens": 2000 if effort else 700,  # thinking counts toward the limit
         "reasoning_effort": effort or os.environ.get("ULTRON_BRAIN_EFFORT", "none"),
         "temperature": float(
@@ -1195,6 +1204,7 @@ _INSTANT_ES: list[tuple[re.Pattern[str], Any]] = [
     ),
     (re.compile(r"(rein[ií]ciate|reinicia(te)?( cacharro)?|recarga(te)?)", re.I), lambda m: _restart()),
     (cacharro_nombre.CAMBIAR, lambda m: _llamarse(m.group("n"))),
+    *cacharro_caracter.INSTANT,
     (re.compile(r"(olvida|borra) mi voz", re.I), lambda m: _forget_voice()),
     (re.compile(r"(aprende|graba|memoriza|configura) mi voz", re.I), lambda m: _voice_setup()),
     (re.compile(r"(?:(?:me )?abres|[aá]bre(?:me)?|abrir(?:me)?|lanza|arranca|inicia|ejecuta|open|launch|start) (?P<n>\w[\w .,+&'®-]{1,80})", re.I),
@@ -1774,7 +1784,7 @@ def _reply_events(conv: str, messages: list[dict[str, Any]]):
     )
     guard = {
         "role": "system",
-        "content": f"{_guard_prompt()}{memory}{_self_awareness()}{_recent_steps()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
+        "content": f"{_guard_prompt()}{redact(cacharro_caracter.para_la_ia())}{memory}{_self_awareness()}{_recent_steps()} Current local time: {datetime.now():%A %d %B %Y, %I:%M %p}.",
     }
     said_before = [
         m["content"]

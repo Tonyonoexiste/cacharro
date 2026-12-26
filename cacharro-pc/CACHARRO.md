@@ -43,6 +43,8 @@ El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia
 
 **Ver tu pantalla:** di «Cacharro, mira mi pantalla y dime qué error sale», «léeme lo que pone en la pantalla» o «tradúceme lo que hay en la pantalla». Hace una captura del monitor en el que estás (o «la otra pantalla», «mis dos pantallas»), la manda a Gemini (Google) y te contesta. Solo mira cuando se lo pides y no guarda la captura. Necesita la clave de Gemini.
 
+**Su personalidad:** en **Personalización › Personalidad** le dices cómo es, qué le gusta y qué no. También por voz: «quiero que seas más gracioso», «a partir de ahora te gusta el fútbol», «a partir de ahora no te gustan los lunes», «quita tu personalidad». Solo cambia su forma de hablar: hace lo mismo que siempre.
+
 **Tu imagen en lugar de la esfera:** en la pestaña **Personalización**, pega una imagen con Ctrl + V (o arrástrala, o elígela). Cacharro le quita el fondo, la guarda en PNG y busca la boca; al hablar, la abre y la cierra. Sale en la ventana del PC, en la bola flotante y en el móvil (desde el móvil también se puede elegir).
 - Si la boca no queda bien, haz clic donde esté, o pulsa **«Buscar la cara con Gemini»**, que va mejor con dibujos y animales. Solo ese botón envía la imagen a Google; lo demás se hace en este PC.
 - Con **«Quitar el fondo»** puedes volver a ponerle su fondo.

@@ -63,7 +63,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
-from ultron import cacharro_censura, cacharro_gestos, cacharro_voz_local
+from ultron import cacharro_caracter, cacharro_censura, cacharro_gestos, cacharro_voz_local
 from ultron.server import cacharro_extras, cacharro_memoria
 
 logger = logging.getLogger(__name__)
@@ -84,7 +84,7 @@ _LOG: list[dict[str, Any]] = []
 
 DEFAULTS = {"color": "#00e5ff", "acento": "#ff9a1e", "voz": "es-ES-AlvaroNeural", "fx": 0.0, "bola": True, "bola_auto": False, "bola_nombre": True,
             "imagen": 0, "imagen_id": "", "boca": [], "ojos": None, "poses": {}, "gestos": True,
-            "personaje": "derecha", "personaje_tam": 0.4, "nombre": "Cacharro", "censura": None, "juego_auto": True}
+            "personaje": "derecha", "personaje_tam": 0.4, "nombre": "Cacharro", "censura": None, "juego_auto": True, "caracter": {}}
 # imagen: changes whenever the picture does (0 = the sphere); imagen_id: which one of the history;
 # boca: [x, y, width], 0..1; ojos: [x, y, x, y] (None = not looked for yet); poses: its pictures for each moment (cacharro_imagen.poses); gestos: it reacts to what it's told; personaje: the corner of the desktop the picture leans out of
 # ("derecha", "izquierda" or "" = inside the ball); personaje_tam: its height, part of the screen's
@@ -918,6 +918,7 @@ def ajustes(request: Request) -> dict[str, Any]:
     prov = os.environ.get("ULTRON_PROVIDER", "gemini").strip().lower() or "gemini"
     out: dict[str, Any] = {
         **look(),
+        "caracter": cacharro_caracter.leer(),
         "voces": voces(),
         "natural": {"instalado": cacharro_voz_local.instalado(), "grafica": cacharro_voz_local.grafica() >= 7500,
                     **cacharro_voz_local.ESTADO},
@@ -939,6 +940,12 @@ def ajustes(request: Request) -> dict[str, Any]:
 
         out["movil"] = {"clave": phone_link.ensure_paired(), "direcciones": _addresses()}
     return out
+
+
+class _Caracter(BaseModel):  # its personality (cacharro_caracter)
+    como: str = Field("", max_length=2000)
+    gusta: str = Field("", max_length=2000)
+    no_gusta: str = Field("", max_length=2000)
 
 
 class _Ajustes(BaseModel):
@@ -967,6 +974,7 @@ class _Ajustes(BaseModel):
     juego_auto: bool | None = None  # game mode by itself when a game opens
     censura: str | None = Field(None, max_length=5000)  # words it never says, with commas
     nombre: str | None = Field(None, max_length=60)  # what you call it; "" = Cacharro again
+    caracter: _Caracter | None = None
 
 
 @router.put("/api/cacharro/ajustes")
@@ -1009,6 +1017,11 @@ def guardar_ajustes(req: _Ajustes, request: Request) -> dict[str, Any]:
     if req.nombre is not None:
         try:
             poner_nombre(req.nombre)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    if req.caracter is not None:
+        try:
+            cacharro_caracter.poner(**req.caracter.model_dump())
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     if keys:

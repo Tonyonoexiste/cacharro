@@ -49,7 +49,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import httpx
 import numpy as np
 
-from ultron import cacharro_censura, cacharro_gestos, cacharro_imagen, cacharro_juego, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
+from ultron import cacharro_caracter, cacharro_censura, cacharro_gestos, cacharro_imagen, cacharro_juego, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
 from ultron.core.paths import get_config_dir
 
 # Cacharro: the venv may live outside the code folder (e.g. %USERPROFILE%\.openjarvis\venv,
@@ -620,7 +620,7 @@ class Brain:
     def ask(self, text: str, on_text=None) -> str:
         self.history.append({"role": "user", "content": text})
         messages = [
-            {"role": "system", "content": cacharro_nombre.poner(self.SYSTEM)},
+            {"role": "system", "content": cacharro_nombre.poner(self.SYSTEM) + cacharro_caracter.para_la_ia()},
             {"role": "user", "content": "¿Quién eres?"},
             {
                 "role": "assistant",

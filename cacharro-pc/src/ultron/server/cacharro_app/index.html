@@ -184,6 +184,18 @@
       <form class="row" id="nomform"><input type="text" id="nomin" maxlength="20" autocomplete="off" aria-label="Nombre" style="width:220px"> <button class="btn p">Guardar</button></form>
       <p class="hint" id="nommsg" role="status"></p>
     </div>
+    <div class="card">
+      <h2>Personalidad</h2>
+      <p class="hint">Cómo es <span class="nom">Cacharro</span>. Se notará en su forma de hablar. Déjalo vacío para que sea el de siempre.</p>
+      <form id="carform">
+        <label for="carcomo">¿Cómo es?</label><textarea id="carcomo" rows="3" maxlength="400" placeholder="Gracioso y un poco sarcástico, pero buena gente. Habla como un pirata."></textarea>
+        <label for="cargusta">¿Qué le gusta?</label><textarea id="cargusta" rows="2" maxlength="400" placeholder="Los videojuegos, la pizza, los gatos"></textarea>
+        <label for="carno">¿Qué no le gusta?</label><textarea id="carno" rows="2" maxlength="400" placeholder="Los lunes, el brócoli, madrugar"></textarea>
+        <div class="row"><button class="btn p">Guardar</button><button class="btn" id="carquita" type="button">Quitar personalidad</button></div>
+      </form>
+      <p class="hint" id="carmsg" role="status"></p>
+      <p class="hint">Por voz: «quiero que seas más gracioso», «a partir de ahora te gusta el fútbol», «a partir de ahora no te gustan los lunes», «quita tu personalidad».</p>
+    </div>
     <div class="card" id="imgcard"><canvas id="mini"></canvas>
       <h2>Tu personaje</h2>
       <p class="hint">Pon tu propia imagen en lugar de la esfera.</p>
@@ -722,6 +734,7 @@ function tab(name) {
   if (name === "listas") cargaListas();
   if (name === "memoria") { cargaMemoria(); cargaListas(); }
   if (name === "luces") cargaLuces();
+  if (name === "color") api("/api/cacharro/ajustes").then((d) => pintaCaracter(d.caracter)).catch((x) => $("#carmsg").textContent = "✗ " + x.message);
   if (name === "color") api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
   if (name === "color") { mini.state = "speaking"; api("/api/cacharro/imagenes").then(pintaImagenes).catch(() => {}); }
 }
@@ -741,6 +754,17 @@ function pintaNombre(n) {
   if (!n || n === NOMBRE) return; NOMBRE = n; STATES.idle.txt = "Di «oye " + n + "»"; $("#nombre").textContent = n.toUpperCase();
   document.querySelectorAll(".nom").forEach((e) => e.textContent = n); if (document.activeElement !== $("#nomin")) $("#nomin").value = n;
 }
+// personalidad
+const CAR = { como: "#carcomo", gusta: "#cargusta", no_gusta: "#carno" };
+const pintaCaracter = (c) => Object.entries(CAR).forEach(([k, s]) => $(s).value = c[k] || "");
+async function guardaCaracter(c, dicho) {
+  try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ caracter: c }) });
+    pintaCaracter((await api("/api/cacharro/ajustes")).caracter); $("#carmsg").textContent = dicho; }
+  catch (x) { $("#carmsg").textContent = "✗ " + x.message; }
+}
+$("#carform").onsubmit = (e) => { e.preventDefault(); guardaCaracter(Object.fromEntries(Object.entries(CAR).map(([k, s]) => [k, $(s).value])), "✓ Guardado. Ya habla así."); };
+$("#carquita").onclick = () => confirm("¿Quitar la personalidad y que sea el de siempre?") && guardaCaracter({}, "✓ Vuelve a ser el de siempre.");
+
 $("#nomform").onsubmit = async (e) => {
   e.preventDefault();
   try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ nombre: $("#nomin").value }) });
