@@ -39,7 +39,8 @@ import httpx
 import tomllib
 
 from ultron.core.paths import get_config_dir
-from ultron.server.ultron_safety import _lock, db, looks_secret
+from ultron.server import cacharro_memoria
+from ultron.server.ultron_safety import _lock, db
 
 logger = logging.getLogger(__name__)
 # httpx logs every request URL at INFO; Telegram URLs contain the bot token.
@@ -92,7 +93,8 @@ TOOLS = [
     ),
     _fn(
         "remember",
-        "Save a fact the user explicitly asked you to remember (e.g. 'remember I live in Pune').",
+        "Save for good a fact the user explicitly asked you to remember. Write it in Spanish and in the user's own "
+        "first person, one fact per call ('Me llamo Toni', 'Mi color favorito es el azul').",
         {"fact": _S},
         ["fact"],
     ),
@@ -212,14 +214,8 @@ def _untrusted(source: str, data: Any) -> dict[str, Any]:
 # -- memory --------------------------------------------------------------------
 
 
-def memory_facts(limit: int = 40) -> list[str]:
-    with _lock, db() as con:
-        return [
-            r[0]
-            for r in con.execute(
-                "SELECT fact FROM memory ORDER BY id DESC LIMIT ?", (limit,)
-            )
-        ]
+def memory_facts() -> list[str]:
+    return cacharro_memoria.para_la_ia()
 
 
 # -- reminders + events ----------------------------------------------------------
@@ -711,39 +707,27 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
         threading.Thread(target=_claude_job, args=(task,), daemon=True, name="cacharro-claude").start()
         return "Claude is working on it in the background. Tell the user, in one short sentence, that you've passed it to Claude and will tell them when it's done."
     if name == "remember":
-        fact = re.sub(r"\s+", " ", str(args.get("fact", ""))).strip()[:300]
-        if not _asked(
-            said,
-            r"\b(remember|don'?t forget|note (that|down)|keep in mind|yaad rakh|save (this|that)|"
-            r"recuerda|acu[eé]rdate|no (te )?olvides|apunta|anota|guarda (esto|eso|que)|ten en cuenta)\b",
-        ):
+        if not cacharro_memoria.PIDE.search(said or ""):
             return "Only save memories when the user explicitly asks you to remember something."
-        if not fact:
-            return "Nothing to remember."
-        if looks_secret(fact):
-            return "I don't store passwords, codes or keys. Keep those in a password manager."
-        with _lock, db() as con:
-            con.execute(
-                "INSERT OR IGNORE INTO memory (fact, ts) VALUES (?,?)",
-                (fact, time.time()),
-            )
-            con.execute(
-                "DELETE FROM memory WHERE id <= (SELECT MAX(id) - 200 FROM memory)"
-            )
-        return f"Remembered: {fact}"
+        try:
+            return f"Remembered: {cacharro_memoria.guarda(str(args.get('fact', '')))}"
+        except ValueError as exc:
+            return {"final": str(exc)}
 
     if name == "forget":
         words = str(args.get("fact", "")).strip()
-        if not words or not _asked(said, r"\b(forget|delete|remove|erase|bhool|olvida|olv[ií]date|borra|elimina|quita)\b"):
+        if not words or not _asked(said, r"\b(forget|delete|remove|erase|bhool|olvid\w+|olv[ií]da\w*|borra\w*|elimina\w*|quita\w*|vac[ií]a|limpia)\b"):
             return "Only forget things when the user asks."
-        with _lock, db() as con:
-            n = con.execute(
-                "DELETE FROM memory WHERE fact LIKE ?", (f"%{words}%",)
-            ).rowcount
-        return f"Forgot {n} thing(s)." if n else "I had nothing like that saved."
+        if words == "*":
+            n = len(cacharro_memoria.todo())
+            if not n:
+                return {"final": "No tenía nada guardado."}
+            return {"confirm": f"Voy a olvidar todo lo que me has pedido que recuerde, {n} {'cosa' if n == 1 else 'cosas'}. ¿Lo borro? Di sí o cancela.",
+                    "action": "vaciar_memoria", "args": {}}
+        return {"final": cacharro_memoria.olvida(words)}
 
     if name == "recall":
-        return {"remembered": memory_facts(200)}
+        return {"remembered": memory_facts()}
 
     if name == "set_reminder":
         text = str(args.get("text", "")).strip()[:200]
@@ -1031,6 +1015,9 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
 
 def execute(action: str, args: dict[str, Any]) -> str:
     """Run an action the user approved."""
+    if action == "vaciar_memoria":
+        cacharro_memoria.vacia()
+        return "Hecho, he olvidado todo lo que me habías contado."
     if action == "open_file":
         os.startfile(args["path"])  # noqa: S606 -- approved by the user
         return f"Opened {Path(args['path']).name}."
@@ -1077,9 +1064,9 @@ if __name__ == "__main__":  # self-check of the gates (no side effects)
     assert run("remember", {"fact": "I like tea"}, "what's the weather").startswith(
         "Only"
     )
-    assert "don't store" in run(
+    assert "No guardo" in run(
         "remember", {"fact": "my password: hunter2"}, "remember my password: hunter2"
-    )
+    )["final"]
     assert run(
         "set_reminder", {"text": "x", "in_minutes": 5}, "open google"
     ).startswith("Only")

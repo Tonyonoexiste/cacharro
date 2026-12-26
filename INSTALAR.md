@@ -2,44 +2,38 @@
 
 Para **Windows 10 u 11**. Solo tienes que seguir los pasos en orden; no hace falta saber de informática.
 
-**Necesitas:** conexión a internet, micrófono, altavoces y unos 2 GB libres (3 GB si tienes tarjeta gráfica NVIDIA).
+**Necesitas:** conexión a internet, micrófono, altavoces y 5 GB libres para instalarlo (después ocupa unos 2 GB, o 3 GB con tarjeta gráfica NVIDIA).
 
-## 1. Instala Python
+## 1. Descarga el instalador
 
-1. Descarga **Python 3.13** desde https://www.python.org/downloads/ (la 3.14 no sirve).
-2. Ábrelo y, antes de nada, marca la casilla **Add python.exe to PATH**.
-3. Pulsa **Install Now**.
+Descarga [`Instalar-Cacharro.exe`](descargas/Instalar-Cacharro.exe) (botón **Download raw file**, la flecha hacia abajo) y haz doble clic.
 
-## 2. Consigue tu clave de Gemini (gratis)
+Si Windows avisa de que no conoce el programa: **Más información** → **Ejecutar de todas formas**. Sale porque el instalador no lleva una firma de pago.
 
-1. Entra en https://aistudio.google.com/apikey con tu cuenta de Google.
-2. Crea una clave y cópiala. **Es solo tuya: no se la pases a nadie.**
+## 2. Pega tu clave de Gemini (gratis)
 
-## 3. Descarga Cacharro
+1. En la ventana del instalador, pulsa **Conseguir la mía gratis** y entra con tu cuenta de Google.
+2. Crea una clave, cópiala y pégala en el instalador. **Es solo tuya: no se la pases a nadie.**
 
-1. Descarga [`Cacharro-instalacion.zip`](descargas/Cacharro-instalacion.zip) (botón **Download raw file**, la flecha hacia abajo).
-2. Haz clic derecho en el archivo → **Extraer todo**.
-3. Elige una carpeta fija, por ejemplo Documentos. **No la muevas ni la borres después**: Cacharro funciona desde ahí.
+Si lo dejas vacío, puedes ponerla después en **Ajustes**.
 
-## 4. Instálalo
+## 3. Pulsa Instalar
 
-1. Abre la carpeta **`cacharro-pc`** y haz doble clic en **`instalar_cacharro.bat`**.
-2. Si Windows avisa de que no conoce el programa: **Más información** → **Ejecutar de todas formas**.
-3. Espera a que descargue todo. La primera vez tarda bastante.
-4. Cuando pregunte, escribe **1** (Gemini) y pega tu clave.
-5. Di que **sí** al permiso del cortafuegos (sirve para usarlo con el móvil).
+Descarga todo lo que necesita, también Python; tarda más o menos según tu internet. Si marcaste usarlo desde el móvil, Windows pedirá permiso para el cortafuegos: di que **sí**.
 
-## 5. Pruébalo
+Al acabar, pulsa **Abrir Cacharro**.
+
+## 4. Pruébalo
 
 Espera un par de minutos y di: **«Oye cacharro, ¿qué hora es?»**
 
 Para abrir su ventana, usa el icono **Cacharro** del escritorio. Desde ahí cambias la voz, el color, tu personaje y las cuentas.
 
-> El instalador hace que Cacharro **arranque con Windows** y que el PC **no se duerma mientras está enchufado**, ni al cerrar la tapa.
+**Para quitarlo:** Configuración de Windows → Aplicaciones → Aplicaciones instaladas → Cacharro → Desinstalar.
 
 ## En el móvil (opcional, solo Android 8 o posterior)
 
-1. Pasa **`Cacharro.apk`** al móvil (viene en el ZIP) y ábrelo. Permite **instalar apps desconocidas** si lo pide.
+1. Pasa [`Cacharro.apk`](descargas/Cacharro.apk) al móvil y ábrelo. Permite **instalar apps desconocidas** si lo pide.
 2. En el PC, clic derecho en el icono de Cacharro junto al reloj → **Conectar el móvil**.
 3. Escribe en la app la **dirección** y la **clave** que salen.
 
@@ -53,8 +47,7 @@ Se conectan desde la ventana de Cacharro, en **Ajustes**. Los pasos están en la
 
 | Qué pasa | Qué hacer |
 |---|---|
-| «No encuentro Python 3.11-3.13» | Instala Python 3.13 marcando **Add python.exe to PATH** y repite el paso 4. |
-| «Falló la instalación de dependencias» | Mira que tengas internet y espacio, y vuelve a abrir `instalar_cacharro.bat`. Puedes repetirlo sin problema. |
+| «No se ha podido instalar» | Mira que tengas internet y 5 GB libres, y pulsa **Volver a intentarlo**. **Ver qué ha pasado** abre los detalles. |
 | No contesta al decir «cacharro» | Espera unos minutos la primera vez. Comprueba el micrófono en Windows: Configuración → Privacidad y seguridad → Micrófono. |
 | Dice que falta la clave | Ábrelo y pega tu clave de Gemini en **Ajustes**. |
 | El móvil no conecta | Comprueba que los dos están en la misma wifi y que la dirección acaba en `:8765`. |

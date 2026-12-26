@@ -147,6 +147,7 @@
   <button data-tab="esfera" class="on"><span>◉</span>Esfera</button>
   <button data-tab="chat"><span>💬</span>Chat</button>
   <button data-tab="listas"><span>📝</span>Listas</button>
+  <button data-tab="memoria"><span>🧠</span>Memoria</button>
   <button data-tab="luces"><span>💡</span>Luces</button>
   <button data-tab="color"><span>🎨</span>Personalización</button>
   <button data-tab="ajustes"><span>⚙️</span>Ajustes</button>
@@ -279,6 +280,19 @@
       <p class="hint">Escribe cada cosa como se la dirías. Apagar el ordenador siempre te lo pregunta antes.</p>
     </div>
     <p class="hint err" id="listamsg" role="status"></p>
+  </div></section>
+
+  <section class="tab" id="t-memoria"><div class="page">
+    <h1>Memoria</h1>
+    <div class="card">
+      <h2>Lo que recuerdo de ti</h2>
+      <form class="row" id="memof"><input type="text" id="memoin" maxlength="300" autocomplete="off" placeholder="Me llamo…" aria-label="Algo que quieres que recuerde" style="flex:1"> <button class="btn p">Recordar</button></form>
+      <div class="lista" id="memo"></div>
+      <div class="row"><button class="btn" id="memovacia" type="button" hidden>Olvidarlo todo</button></div>
+      <p class="hint err" id="memomsg" role="status"></p>
+      <p class="hint">Por voz: «<span class="nom">Cacharro</span>, acuérdate de que me llamo Ana», «¿qué recuerdas de mí?», «olvida que me gusta el café».</p>
+      <p class="hint">Se guarda en este ordenador y no se borra al cerrarlo. Para poder usarlo al contestarte, viaja con tus preguntas a la IA. No guarda contraseñas ni claves.</p>
+    </div>
   </div></section>
 
   <section class="tab" id="t-luces"><div class="page">
@@ -702,6 +716,7 @@ function tab(name) {
   if (name === "chat") loadChat();
   if (name === "ajustes" || name === "movil") loadAjustes();
   if (name === "listas") cargaListas();
+  if (name === "memoria") cargaMemoria();
   if (name === "luces") cargaLuces();
   if (name === "color") api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
   if (name === "color") { mini.state = "speaking"; api("/api/cacharro/imagenes").then(pintaImagenes).catch(() => {}); }
@@ -736,7 +751,7 @@ async function poll() {
     if (version && d.version !== version && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) { location.hash = document.querySelector(".tab.on").id.slice(2); location.reload(); return; }
     version = version || d.version;
     sphere.state = d.estado; $("#callarbtn").classList.toggle("on", d.estado === "speaking"); $("#estado").textContent = (STATES[d.estado] || STATES.idle).txt;
-    pintaNombre(d.nombre); pintaJuego(d.juego); if ($("#t-listas").classList.contains("on") && d.ultimo.at !== lastAt) cargaListas();
+    pintaNombre(d.nombre); pintaJuego(d.juego); if ($("#t-listas").classList.contains("on") && d.ultimo.at !== lastAt) cargaListas(); if ($("#t-memoria").classList.contains("on") && d.ultimo.at !== lastAt) cargaMemoria();
     if (d.color !== LOOK.color || d.acento !== LOOK.acento) applyColors(d.color, d.acento);
     setImagen(d.imagen, bocaPend || d.boca, d.ojos); setPoses(d.poses); sphere.pregunta = d.pregunta; ponGesto(d.gesto);
     if (d.ultimo.at !== lastAt) { lastAt = d.ultimo.at;
@@ -769,6 +784,18 @@ document.querySelectorAll("#gestosb button").forEach((b) => b.onclick = async ()
 $("#juegoauto").onchange = async (e) => {
   try { await api("/api/cacharro/ajustes", { method: "PUT", body: JSON.stringify({ juego_auto: e.target.checked }) }); } catch { e.target.checked = !e.target.checked; }
 };
+
+// memoria
+async function cargaMemoria(datos) {
+  $("#memomsg").textContent = "";
+  try {
+    const xs = (await api("/api/cacharro/memoria", datos && { method: "POST", body: JSON.stringify(datos) })).memoria;
+    $("#memo").replaceChildren(...(xs.length ? xs.map((x) => fila(x.texto, () => cargaMemoria({ accion: "quitar", id: x.id }))) : [Object.assign(document.createElement("p"), { className: "hint", textContent: "Todavía no me has pedido que recuerde nada." })]));
+    $("#memovacia").hidden = !xs.length; return true;
+  } catch (e) { $("#memomsg").textContent = "✗ " + e.message; return false; }
+}
+$("#memof").onsubmit = async (e) => { e.preventDefault(); const t = $("#memoin").value.trim(); if (t && await cargaMemoria({ accion: "anadir", texto: t })) $("#memoin").value = ""; };
+$("#memovacia").onclick = () => confirm("¿Olvidar todo lo que recuerdo de ti? No se puede deshacer.") && cargaMemoria({ accion: "vaciar" });
 
 // listas y rutinas
 let EDITA = "";

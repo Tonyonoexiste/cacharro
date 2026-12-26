@@ -6,6 +6,7 @@ POST /api/chat {"text"}        {"reply": "..."}
 GET  /api/cacharro/estado      voice state, last exchange and colours (for the sphere)
 POST /api/cacharro/escuchar    ask the PC to listen now (no wake word)
 POST /api/cacharro/juego {"on"}  game mode on or off (…/juego/estado: the desktop app says how it is)
+GET  /api/cacharro/memoria     what it remembers about the user; POST {"accion": "anadir"|"quitar"|"vaciar", …}
 GET  /api/cacharro/listas      the shopping list, the notes and the routines
 POST /api/cacharro/listas {"accion": "anadir"|"marcar"|"quitar"|"limpiar", …}
 POST /api/cacharro/rutinas {"accion": "guardar"|"borrar", "frase", "pasos"}
@@ -63,7 +64,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from ultron import cacharro_censura, cacharro_gestos, cacharro_voz_local
-from ultron.server import cacharro_extras
+from ultron.server import cacharro_extras, cacharro_memoria
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -569,6 +570,36 @@ def cambiar_rutina(req: _Rutina, request: Request) -> dict[str, Any]:
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     return listas(request)
+
+
+# -- the memory -----------------------------------------------------------------------------------
+
+
+class _Recuerdo(BaseModel):
+    accion: str = Field(pattern="^(anadir|quitar|vaciar)$")
+    texto: str = Field("", max_length=300)
+    id: int = 0
+
+
+@router.get("/api/cacharro/memoria")
+def memoria(request: Request) -> dict[str, Any]:
+    _guard(request)
+    return {"memoria": cacharro_memoria.todo()}
+
+
+@router.post("/api/cacharro/memoria")
+def cambiar_memoria(req: _Recuerdo, request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    if req.accion == "anadir":
+        try:
+            cacharro_memoria.guarda(req.texto)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+    elif req.accion == "quitar":
+        cacharro_memoria.quita(req.id)
+    else:
+        cacharro_memoria.vacia()
+    return memoria(request)
 
 
 # -- the Legrand lights ---------------------------------------------------------------------------

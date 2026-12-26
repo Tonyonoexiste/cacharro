@@ -100,13 +100,9 @@ cambia archivos ni ejecuta programas. Hace falta tener Claude Code instalado y c
 
 ## Instalar (Windows 10/11)
 
-1. Instala **Python 3.13** desde https://www.python.org/downloads/ (marca *Add python.exe to PATH*).
-2. Consigue una **clave de Gemini** gratis en https://aistudio.google.com/apikey.
-3. Doble clic en **`instalar_cacharro.bat`**. Instala todo (unos 2 GB), te pide la clave de Gemini y además:
-   - lo arranca con Windows (icono junto al reloj),
-   - evita que el portátil se duerma enchufado o con la tapa cerrada,
-   - abre el puerto 8765 solo en redes privadas, para el móvil,
-   - te muestra la **clave del móvil**.
+1. Descarga **`Instalar-Cacharro.exe`** (carpeta `descargas/`) y haz doble clic. Instala también su propio Python, dentro de `%USERPROFILE%\.openjarvis`, sin tocar el que tengas.
+2. Pega tu **clave de Gemini** (gratis en https://aistudio.google.com/apikey). Elige si arranca con Windows, si se usa desde el móvil (abre el puerto 8765 solo en redes privadas) y si el PC no se duerme enchufado.
+3. Pulsa **Instalar**. El programa queda en `%LOCALAPPDATA%\Programs\Cacharro` y se quita desde *Aplicaciones instaladas*. Con el código descargado también vale `instalar_cacharro.bat`.
 4. La primera vez descarga el modelo de voz (Whisper): espera un par de minutos y di **"Oye cacharro, ¿qué hora es?"**.
 
 Para abrirlo otra vez: acceso **Cacharro** del escritorio o `Iniciar Cacharro.cmd`.
@@ -139,6 +135,7 @@ Al abrir un juego, Cacharro suelta la tarjeta gráfica (unos 0,9 GB), cierra las
 ## Música, listas y rutinas
 
 - **Canciones:** «ponme La Flaca de Jarabe de Palo», «pon Despacito en YouTube». Usa la app de Spotify si está instalada (con Premium suena la canción exacta) y, si no puede, YouTube. «Para la música» la pausa.
+- **Memoria:** «acuérdate de que me llamo Ana», «¿cómo me llamo?», «¿qué recuerdas de mí?», «olvida que me gusta el café». No se borra al cerrarlo; se ve y se cambia en la pestaña **Memoria**.
 - **Lista de la compra:** «apunta leche, huevos y pan», «¿qué hay en la lista de la compra?», «quita el pan de la lista», «vacía la lista de la compra».
 - **Notas:** «apunta una nota: el fontanero viene el martes», «léeme mis notas».
 - **Rutinas:** «cuando te diga me voy a dormir, para la música y apaga el ordenador», o en la pestaña **Listas**. Apagar el ordenador siempre lo pregunta antes.
