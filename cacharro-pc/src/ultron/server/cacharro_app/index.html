@@ -38,6 +38,7 @@
   .lista > div > :first-child { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; color: var(--text); font-size: 15px; }
   .lista label { display: flex; gap: 10px; align-items: center; cursor: pointer; }
   .lista input { width: auto; }
+  .lista .edita { padding: 4px 0; } .lista .edita input { flex: 1; width: 100%; }
   .lista .hecho label { text-decoration: line-through; opacity: .55; }
   #rutf { margin-top: 14px; }
   .luz input[type=range] { width: 130px; } .luz .btn { min-width: 104px; }
@@ -255,17 +256,17 @@
 
   <section class="tab" id="t-listas"><div class="page">
     <h1>Listas y rutinas</h1>
-    <div class="card">
+    <div class="card" data-lista="compra">
       <h2>Lista de la compra</h2>
-      <form class="row" id="compraf"><input type="text" id="comprain" maxlength="300" autocomplete="off" placeholder="leche, huevos y pan" aria-label="Añadir a la compra" style="flex:1"> <button class="btn p">Añadir</button></form>
-      <div class="lista" id="compra"></div>
-      <div class="row"><button class="btn" id="limpia" type="button" hidden>Quitar lo ya comprado</button></div>
-      <p class="hint">Por voz: «<span class="nom">Cacharro</span>, apunta leche», «¿qué hay en la lista de la compra?», «quita el pan de la lista».</p>
+      <form class="row"><input type="text" maxlength="300" autocomplete="off" placeholder="leche, huevos y pan" aria-label="Añadir a la compra" style="flex:1"> <button class="btn p">Añadir</button></form>
+      <div class="lista"></div>
+      <div class="row"><button class="btn limpia" type="button" hidden>Quitar lo ya comprado</button></div>
+      <p class="hint">Por voz: «<span class="nom">Cacharro</span>, apunta leche», «¿qué hay en la lista de la compra?», «cambia leche por avena en la lista», «quita el pan de la lista».</p>
     </div>
-    <div class="card">
+    <div class="card" data-lista="notas">
       <h2>Notas</h2>
-      <form class="row" id="notaf"><input type="text" id="notain" maxlength="500" autocomplete="off" placeholder="Escribe una nota" aria-label="Nota nueva" style="flex:1"> <button class="btn p">Guardar</button></form>
-      <div class="lista" id="notas"></div>
+      <form class="row"><input type="text" maxlength="500" autocomplete="off" placeholder="Escribe una nota" aria-label="Nota nueva" style="flex:1"> <button class="btn p">Guardar</button></form>
+      <div class="lista"></div>
       <p class="hint">Por voz: «apunta una nota: el fontanero viene el martes», «léeme mis notas».</p>
     </div>
     <div class="card">
@@ -279,11 +280,12 @@
       </form>
       <p class="hint">Escribe cada cosa como se la dirías. Apagar el ordenador siempre te lo pregunta antes.</p>
     </div>
-    <p class="hint err" id="listamsg" role="status"></p>
+    <p class="hint err listamsg" role="status"></p>
   </div></section>
 
   <section class="tab" id="t-memoria"><div class="page">
     <h1>Memoria</h1>
+    <p class="hint">Lo que tengo guardado (las rutinas están en Listas). Pulsa ✎ para cambiar algo o ✕ para quitarlo.</p>
     <div class="card">
       <h2>Lo que recuerdo de ti</h2>
       <form class="row" id="memof"><input type="text" id="memoin" maxlength="300" autocomplete="off" placeholder="Me llamo…" aria-label="Algo que quieres que recuerde" style="flex:1"> <button class="btn p">Recordar</button></form>
@@ -293,6 +295,7 @@
       <p class="hint">Por voz: «<span class="nom">Cacharro</span>, acuérdate de que me llamo Ana», «¿qué recuerdas de mí?», «olvida que me gusta el café».</p>
       <p class="hint">Se guarda en este ordenador y no se borra al cerrarlo. Para poder usarlo al contestarte, viaja con tus preguntas a la IA. No guarda contraseñas ni claves.</p>
     </div>
+    <p class="hint err listamsg" role="status"></p>
   </div></section>
 
   <section class="tab" id="t-luces"><div class="page">
@@ -717,7 +720,7 @@ function tab(name) {
   if (name === "chat") loadChat();
   if (name === "ajustes" || name === "movil") loadAjustes();
   if (name === "listas") cargaListas();
-  if (name === "memoria") cargaMemoria();
+  if (name === "memoria") { cargaMemoria(); cargaListas(); }
   if (name === "luces") cargaLuces();
   if (name === "color") api("/api/cacharro/desktop").then((d) => pintaBola(d.bola !== false)).catch(() => {});
   if (name === "color") { mini.state = "speaking"; api("/api/cacharro/imagenes").then(pintaImagenes).catch(() => {}); }
@@ -752,7 +755,7 @@ async function poll() {
     if (version && d.version !== version && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) { location.hash = document.querySelector(".tab.on").id.slice(2); location.reload(); return; }
     version = version || d.version;
     sphere.state = d.estado; $("#callarbtn").classList.toggle("on", d.estado === "speaking"); $("#estado").textContent = (STATES[d.estado] || STATES.idle).txt;
-    pintaNombre(d.nombre); pintaJuego(d.juego); if ($("#t-listas").classList.contains("on") && d.ultimo.at !== lastAt) cargaListas(); if ($("#t-memoria").classList.contains("on") && d.ultimo.at !== lastAt) cargaMemoria();
+    pintaNombre(d.nombre); pintaJuego(d.juego); if ($("#t-listas").classList.contains("on") && d.ultimo.at !== lastAt) cargaListas(); if ($("#t-memoria").classList.contains("on") && d.ultimo.at !== lastAt) { cargaMemoria(); cargaListas(); }
     if (d.color !== LOOK.color || d.acento !== LOOK.acento) applyColors(d.color, d.acento);
     setImagen(d.imagen, bocaPend || d.boca, d.ojos); setPoses(d.poses); sphere.pregunta = d.pregunta; ponGesto(d.gesto);
     if (d.ultimo.at !== lastAt) { lastAt = d.ultimo.at;
@@ -787,11 +790,13 @@ $("#juegoauto").onchange = async (e) => {
 };
 
 // memoria
+const editando = () => document.querySelector(".tab.on .edita");  // lo que se está escribiendo no se pisa
 async function cargaMemoria(datos) {
+  if (!datos && editando()) return;
   $("#memomsg").textContent = "";
   try {
     const xs = (await api("/api/cacharro/memoria", datos && { method: "POST", body: JSON.stringify(datos) })).memoria;
-    $("#memo").replaceChildren(...(xs.length ? xs.map((x) => fila(x.texto, () => cargaMemoria({ accion: "quitar", id: x.id }))) : [Object.assign(document.createElement("p"), { className: "hint", textContent: "Todavía no me has pedido que recuerde nada." })]));
+    $("#memo").replaceChildren(...(xs.length ? xs.map((x) => fila(x.texto, () => cargaMemoria({ accion: "quitar", id: x.id }), null, (t) => cargaMemoria({ accion: "cambiar", id: x.id, texto: t }))) : [Object.assign(document.createElement("p"), { className: "hint", textContent: "Todavía no me has pedido que recuerde nada." })]));
     $("#memovacia").hidden = !xs.length; return true;
   } catch (e) { $("#memomsg").textContent = "✗ " + e.message; return false; }
 }
@@ -801,22 +806,40 @@ $("#memovacia").onclick = () => confirm("¿Olvidar todo lo que recuerdo de ti? N
 // listas y rutinas
 let EDITA = "";
 async function cambia(ruta, datos) {
-  $("#listamsg").textContent = "";
+  diLista("");
   try { pintaListas(await api("/api/cacharro/" + ruta, { method: "POST", body: JSON.stringify(datos) })); return true; }
-  catch (e) { $("#listamsg").textContent = "✗ " + e.message; return false; }
+  catch (e) { diLista("✗ " + e.message); return false; }
 }
-function fila(texto, quitar, marca) {
+function diLista(t) { document.querySelectorAll(".listamsg").forEach((p) => p.textContent = t); }
+function fila(texto, quitar, marca, cambiar) {
   const d = document.createElement("div"), t = document.createElement(marca ? "label" : "span"), x = document.createElement("button");
   if (marca) { const c = document.createElement("input"); c.type = "checkbox"; c.checked = marca.hecho; c.onchange = () => marca.fn(c.checked); t.append(c); d.classList.toggle("hecho", marca.hecho); }
   t.append(texto); x.textContent = "✕"; x.type = "button"; x.className = "btn"; x.title = "Quitar"; x.setAttribute("aria-label", "Quitar " + texto); x.onclick = quitar;
-  d.append(t, x); return d;
+  d.append(t);
+  if (cambiar) {
+    const e = document.createElement("button"); e.type = "button"; e.className = "btn"; e.textContent = "✎"; e.title = "Cambiar"; e.setAttribute("aria-label", "Cambiar " + texto);
+    e.onclick = () => {
+      const f = document.createElement("form"), i = document.createElement("input"), g = document.createElement("button"), n = document.createElement("button");
+      f.className = "edita"; f.style.cssText = "display:flex;gap:10px;align-items:center"; i.type = "text"; i.value = texto; i.maxLength = 500; i.setAttribute("aria-label", "Cambiar " + texto);
+      g.className = "btn p"; g.textContent = "Guardar"; n.className = "btn"; n.type = "button"; n.textContent = "Cancelar";
+      n.onclick = () => { diLista(""); $("#memomsg").textContent = ""; f.replaceWith(d); e.focus(); }; i.onkeydown = (k) => { if (k.key === "Escape") n.onclick(); };
+      f.onsubmit = async (v) => { v.preventDefault(); const t = i.value.trim(); if (!t || t === texto) return n.onclick(); await cambiar(t); };
+      f.append(i, g, n); d.replaceWith(f); i.focus(); i.select();
+    };
+    d.append(e);
+  }
+  d.append(x); return d;
 }
 function pintaListas(d) {
   const vacio = (t) => Object.assign(document.createElement("p"), { className: "hint", textContent: t });
-  const pon = (id, xs, nada) => $(id).replaceChildren(...(xs.length ? xs : [vacio(nada)]));
-  pon("#compra", d.compra.map((c) => fila(c.texto, () => cambia("listas", { accion: "quitar", id: c.id }), { hecho: c.hecho, fn: (h) => cambia("listas", { accion: "marcar", id: c.id, hecho: h }) })), "No hay nada apuntado.");
-  $("#limpia").hidden = !d.compra.some((c) => c.hecho);
-  pon("#notas", d.notas.map((c) => fila(c.texto, () => cambia("listas", { accion: "quitar", id: c.id }))), "Todavía no hay notas.");
+  const pon = (id, xs, nada) => (id.replaceChildren ? id : $(id)).replaceChildren(...(xs.length ? xs : [vacio(nada)]));
+  document.querySelectorAll("[data-lista]").forEach((k) => {  // en Listas y en Memoria
+    const compra = k.dataset.lista === "compra";
+    pon(k.querySelector(".lista"), d[k.dataset.lista].map((c) => fila(c.texto, () => cambia("listas", { accion: "quitar", id: c.id }),
+      compra && { hecho: c.hecho, fn: (h) => cambia("listas", { accion: "marcar", id: c.id, hecho: h }) },
+      (t) => cambia("listas", { accion: "cambiar", id: c.id, texto: t }))), compra ? "No hay nada apuntado." : "Todavía no hay notas.");
+    if (compra) k.querySelector(".limpia").hidden = !d.compra.some((c) => c.hecho);
+  });
   pon("#rutinas", d.rutinas.map((r) => {
     const f = fila("«" + r.frase + "» → " + r.pasos.join(" · "), () => confirm("¿Borrar la rutina «" + r.frase + "»?") && cambia("rutinas", { accion: "borrar", frase: r.frase }));
     const e = document.createElement("button"); e.className = "btn"; e.type = "button"; e.textContent = "Cambiar";
@@ -824,10 +847,16 @@ function pintaListas(d) {
     f.insertBefore(e, f.lastChild); return f;
   }), "Todavía no hay rutinas.");
 }
-async function cargaListas() { try { pintaListas(await api("/api/cacharro/listas")); } catch (e) { $("#listamsg").textContent = "✗ " + e.message; } }
-$("#compraf").onsubmit = async (e) => { e.preventDefault(); const t = $("#comprain").value.trim(); if (t && await cambia("listas", { accion: "anadir", lista: "compra", texto: t })) $("#comprain").value = ""; };
-$("#notaf").onsubmit = async (e) => { e.preventDefault(); const t = $("#notain").value.trim(); if (t && await cambia("listas", { accion: "anadir", lista: "notas", texto: t })) $("#notain").value = ""; };
-$("#limpia").onclick = () => cambia("listas", { accion: "limpiar", lista: "compra" });
+async function cargaListas() { if (editando()) return; try { pintaListas(await api("/api/cacharro/listas")); } catch (e) { diLista("✗ " + e.message); } }
+document.querySelectorAll("#t-listas [data-lista]").forEach((k) => {
+  const otra = k.cloneNode(true); otra.lastElementChild.remove();  // la misma tarjeta, también en Memoria (sin la ayuda de voz)
+  $("#t-memoria .listamsg").before(otra);
+  for (const c of [k, otra]) {
+    const i = c.querySelector("form input"), lista = c.dataset.lista;
+    c.querySelector("form").onsubmit = async (e) => { e.preventDefault(); const t = i.value.trim(); if (t && await cambia("listas", { accion: "anadir", lista, texto: t })) i.value = ""; };
+    if (lista === "compra") c.querySelector(".limpia").onclick = () => cambia("listas", { accion: "limpiar", lista });
+  }
+});
 $("#rdeja").onclick = () => { EDITA = ""; $("#rutf").reset(); $("#rdeja").hidden = true; };
 $("#rutf").onsubmit = async (e) => {
   e.preventDefault();

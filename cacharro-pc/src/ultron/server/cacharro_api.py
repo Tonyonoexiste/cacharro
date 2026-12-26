@@ -6,9 +6,9 @@ POST /api/chat {"text"}        {"reply": "..."}
 GET  /api/cacharro/estado      voice state, last exchange and colours (for the sphere)
 POST /api/cacharro/escuchar    ask the PC to listen now (no wake word)
 POST /api/cacharro/juego {"on"}  game mode on or off (…/juego/estado: the desktop app says how it is)
-GET  /api/cacharro/memoria     what it remembers about the user; POST {"accion": "anadir"|"quitar"|"vaciar", …}
+GET  /api/cacharro/memoria     what it remembers about the user; POST {"accion": "anadir"|"cambiar"|"quitar"|"vaciar", …}
 GET  /api/cacharro/listas      the shopping list, the notes and the routines
-POST /api/cacharro/listas {"accion": "anadir"|"marcar"|"quitar"|"limpiar", …}
+POST /api/cacharro/listas {"accion": "anadir"|"cambiar"|"marcar"|"quitar"|"limpiar", …}
 POST /api/cacharro/rutinas {"accion": "guardar"|"borrar", "frase", "pasos"}
 GET  /api/cacharro/luces       the Legrand lights, their timetable and the sign-in state
 POST /api/cacharro/luces {"accion": "conectar"|"desconectar"|"poner"|"horario"|"borrar_horario", …}
@@ -521,7 +521,7 @@ def juego_estado(req: _JuegoEstado, request: Request) -> dict[str, bool]:
 
 
 class _Lista(BaseModel):
-    accion: str = Field(pattern="^(anadir|marcar|quitar|limpiar)$")
+    accion: str = Field(pattern="^(anadir|cambiar|marcar|quitar|limpiar)$")
     lista: str = Field("compra", pattern="^(compra|notas)$")
     texto: str = Field("", max_length=1000)
     id: int = 0
@@ -550,6 +550,11 @@ def cambiar_lista(req: _Lista, request: Request) -> dict[str, Any]:
             cacharro_extras.anade(req.lista, cosas)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
+    elif req.accion == "cambiar":
+        try:
+            cacharro_extras.cambia(req.id, req.texto)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
     elif req.accion == "marcar":
         cacharro_extras.marca(req.id, req.hecho)
     elif req.accion == "quitar":
@@ -576,7 +581,7 @@ def cambiar_rutina(req: _Rutina, request: Request) -> dict[str, Any]:
 
 
 class _Recuerdo(BaseModel):
-    accion: str = Field(pattern="^(anadir|quitar|vaciar)$")
+    accion: str = Field(pattern="^(anadir|cambiar|quitar|vaciar)$")
     texto: str = Field("", max_length=300)
     id: int = 0
 
@@ -590,9 +595,12 @@ def memoria(request: Request) -> dict[str, Any]:
 @router.post("/api/cacharro/memoria")
 def cambiar_memoria(req: _Recuerdo, request: Request) -> dict[str, Any]:
     _guard(request, json_body=True)
-    if req.accion == "anadir":
+    if req.accion in ("anadir", "cambiar"):
         try:
-            cacharro_memoria.guarda(req.texto)
+            if req.accion == "cambiar":
+                cacharro_memoria.cambia(req.id, req.texto)
+            else:
+                cacharro_memoria.guarda(req.texto)
         except ValueError as exc:
             raise HTTPException(400, str(exc)) from exc
     elif req.accion == "quitar":

@@ -80,6 +80,14 @@ def lista(cual: str) -> list[dict[str, Any]]:
     return [{"id": i, "texto": t, "hecho": bool(h)} for i, t, h in filas]
 
 
+# «cambiar la contraseña del wifi» is a fine note; «la contraseña del wifi es …» is not
+_CLAVE = re.compile(r"\b(contrase[ñn]a|pin|cvv|clave)\b.{0,40}?(\b(es|son)\b|[:=])\s*\S", re.I)
+
+
+def _secreto(t: str) -> bool:
+    return looks_secret(t) or bool(_CLAVE.search(t))
+
+
 def anade(cual: str, cosas: list[str]) -> list[str]:
     """Adds them; returns the new ones (the same thing twice in the shopping list is one)."""
     if cual not in LISTAS:
@@ -90,7 +98,7 @@ def anade(cual: str, cosas: list[str]) -> list[str]:
         c = re.sub(r"\s+", " ", str(c)).strip(" .,;")[: 100 if cual == "compra" else 500]
         if not c:
             continue
-        if looks_secret(c):
+        if _secreto(c):
             raise ValueError("No guardo contraseñas, códigos ni claves. Usa un gestor de contraseñas.")
         viejo = ya.get(_plano(c))
         if viejo and cual == "compra":
@@ -103,6 +111,25 @@ def anade(cual: str, cosas: list[str]) -> list[str]:
         ya[_plano(c)] = {"hecho": False}
         nuevas.append(c)
     return nuevas
+
+
+def cambia(ident: int, texto: str) -> str:
+    """Corrects one thing in its place, ticked or not."""
+    with _lock, _con() as con:
+        fila = con.execute("SELECT lista FROM listas WHERE id=?", (ident,)).fetchone()
+    if not fila:
+        raise ValueError("Eso ya no está en la lista.")
+    cual = fila[0]
+    texto = re.sub(r"\s+", " ", texto).strip(" .,;")[: 100 if cual == "compra" else 500]
+    if not texto:
+        raise ValueError("Escribe algo, o quítalo con la ✕.")
+    if _secreto(texto):
+        raise ValueError("No guardo contraseñas, códigos ni claves. Usa un gestor de contraseñas.")
+    sobran = [(x["id"],) for x in lista(cual) if cual == "compra" and x["id"] != ident and _plano(x["texto"]) == _plano(texto)]
+    with _lock, _con() as con:
+        con.executemany("DELETE FROM listas WHERE id=?", sobran)
+        con.execute("UPDATE listas SET texto=? WHERE id=?", (texto, ident))
+    return texto
 
 
 def marca(ident: int, hecho: bool) -> None:
@@ -395,6 +422,19 @@ def _apunta_suelto(m: re.Match[str]) -> Any:
     return "add_to_list", {"list": "compra", "items": cosas}
 
 
+def _cambia_voz(m: re.Match[str]) -> str:
+    """'cambia leche por avena en la lista'"""
+    hay = _busca("compra", m.group("q"))
+    if not hay:
+        return f"No tengo {m.group('q')} en la lista de la compra."
+    if len(hay) > 1:
+        return "Hay varias cosas así: " + _y([x["texto"] for x in hay[:5]]) + ". ¿Cuál cambio?"
+    try:
+        return f"Cambiado: {hay[0]['texto']} por {cambia(hay[0]['id'], m.group('r'))}."
+    except ValueError as exc:
+        return str(exc)
+
+
 INSTANT: list[tuple[re.Pattern[str], Any]] = [
     (re.compile(r"(quita|desactiva|apaga|sal|salte|cierra|termina|para)( del?| el)? modo (juego|gaming|gamer)", re.I), lambda m: modo_juego(False)),
     (re.compile(r"((pon|ponte|activa|enciende|entra|inicia)( en)?( el)? )?modo (juego|gaming|gamer)", re.I), lambda m: modo_juego(True)),
@@ -410,6 +450,8 @@ INSTANT: list[tuple[re.Pattern[str], Any]] = [
     (re.compile(r"(?:(?:qu[eé] (?:hay|tengo|falta)(?: apuntado)?|qu[eé] tengo que comprar|l[eé]eme|lee|dime)(?: en| de)? ?)" + rf"(?:{_LA_COMPRA})|qu[eé] (?:tengo|hay) que comprar", re.I),
      lambda m: ("read_list", {"list": "compra"})),
     (re.compile(r"(?:qu[eé] (?:hay|tengo)(?: apuntado)? en|l[eé]eme|lee|dime) (?:mis|las) notas|qu[eé] notas tengo", re.I), lambda m: ("read_list", {"list": "notas"})),
+    (re.compile(rf"(?:cambia|sustituye|reemplaza) (?P<q>.+?) por (?P<r>.+?) (?:en|de) {_LA_COMPRA}", re.I), _cambia_voz),
+    (re.compile(rf"(?:en|de) {_LA_COMPRA},? (?:cambia|sustituye|reemplaza) (?P<q>.+?) por (?P<r>.+)", re.I), _cambia_voz),
     (re.compile(rf"(?:vac[ií]a|borra|limpia)(?: toda)? {_LA_COMPRA}(?: entera)?", re.I), lambda m: ("remove_from_list", {"list": "compra", "item": "*"})),
     (re.compile(rf"(?:quita|borra|tacha|elimina) (?P<q>.+?) de {_LA_COMPRA}", re.I), lambda m: ("remove_from_list", {"list": "compra", "item": m.group("q")})),
     (re.compile(r"(?:pon|ponme|reproduce|pon a) (?P<q>.+?) en (?P<d>spotify|youtube)", re.I), lambda m: ("play_music", {"query": re.sub(r"^(la canci[oó]n|el tema|m[uú]sica de|algo de|una de|canciones de) ", "", m.group("q"), flags=re.I), "where": m.group("d")})),

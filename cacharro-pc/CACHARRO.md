@@ -144,7 +144,7 @@ Al abrir un juego, Cacharro suelta la tarjeta gráfica (unos 0,9 GB), cierra las
 - **Programas:** «abre WhatsApp», «abre Spotify y Discord», «cierra la calculadora» (pregunta antes). Encuentra todo lo instalado, también lo de la Tienda de Windows y los juegos; si no lo está y es una web conocida («abre Netflix»), abre la web.
 - **Mensajes de Discord:** «manda un mensaje a Ana en Discord que diga llego tarde», «dile a Ana por Discord que hola», «manda un mensaje en el canal general del servidor X por Discord que diga hola». Usa tu Discord del PC, comprueba en el título quién está abierto antes de escribir y vuelve a lo que estabas haciendo. Si no está seguro de quién es, pregunta; cuando dices que sí, se acuerda para la próxima.
 - **Memoria:** «acuérdate de que me llamo Ana», «¿cómo me llamo?», «¿qué recuerdas de mí?», «olvida que me gusta el café». No se borra al cerrarlo; se ve y se cambia en la pestaña **Memoria**.
-- **Lista de la compra:** «apunta leche, huevos y pan», «¿qué hay en la lista de la compra?», «quita el pan de la lista», «vacía la lista de la compra».
+- **Lista de la compra:** «apunta leche, huevos y pan», «¿qué hay en la lista de la compra?», «cambia leche por avena en la lista», «quita el pan de la lista», «vacía la lista de la compra». También se ve y se cambia (✎) en las pestañas **Listas** y **Memoria**, igual que las notas.
 - **Notas:** «apunta una nota: el fontanero viene el martes», «léeme mis notas».
 - **Rutinas:** «cuando te diga me voy a dormir, para la música y apaga el ordenador», o en la pestaña **Listas**. Apagar el ordenador siempre lo pregunta antes.
 

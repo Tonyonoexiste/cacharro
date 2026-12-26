@@ -52,14 +52,18 @@ def todo() -> list[dict[str, Any]]:
         return [{"id": i, "texto": t} for i, t in con.execute("SELECT id, fact FROM memory ORDER BY id")]
 
 
-def guarda(dato: str) -> str:
-    """Saves it and returns it as saved. ValueError, with words for the user, if it can't."""
+def _limpio(dato: str) -> str:
     dato = re.sub(r"\s+", " ", dato).strip(" .,;:¡!")[:300]
     if not dato:
         raise ValueError("¿Qué quieres que recuerde?")
     if looks_secret(dato) or _SECRETO.search(dato):
         raise ValueError(_NO_SECRETOS)
-    dato = dato[0].upper() + dato[1:]
+    return dato[0].upper() + dato[1:]
+
+
+def guarda(dato: str) -> str:
+    """Saves it and returns it as saved. ValueError, with words for the user, if it can't."""
+    dato = _limpio(dato)
     clave = _clave(dato)
     viejos = [x["id"] for x in todo() if _clave(x["texto"]) == clave]
     with _lock, db() as con:
@@ -67,6 +71,19 @@ def guarda(dato: str) -> str:
             raise ValueError("Tengo la memoria llena. Borra algo en la pestaña Memoria.")
         con.executemany("DELETE FROM memory WHERE id=?", [(i,) for i in viejos])
         con.execute("INSERT OR REPLACE INTO memory (fact, ts) VALUES (?,?)", (dato, time.time()))
+    return dato
+
+
+def cambia(ident: int, dato: str) -> str:
+    """Corrects one in its place. Another that says the same thing (or your old name) goes."""
+    dato = _limpio(dato)
+    hay = todo()
+    if ident not in {x["id"] for x in hay}:
+        raise ValueError("Eso ya no está en la memoria.")
+    sobran = [(x["id"],) for x in hay if x["id"] != ident and _clave(x["texto"]) == _clave(dato)]
+    with _lock, db() as con:
+        con.executemany("DELETE FROM memory WHERE id=?", sobran)
+        con.execute("UPDATE memory SET fact=?, ts=? WHERE id=?", (dato, time.time(), ident))
     return dato
 
 
