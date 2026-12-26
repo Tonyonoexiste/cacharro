@@ -206,6 +206,78 @@ def _recorta(x: np.ndarray, sr: int) -> np.ndarray:
     return x[max(0, alto[0] - int(0.04 * sr)) : alto[-1] + int(0.28 * sr)]
 
 
+# Cacharro: short answers ("Hecho.") are always the same: made once, then said at once.
+_CORTAS: dict[tuple, tuple[np.ndarray, int]] = {}
+
+
+def _clave(text: str, voice: str | None) -> tuple:
+    return (text, voice or VOICE, os.environ.get("ULTRON_FX", ""))
+
+
+def _guarda_corta(text: str, voice: str | None, x: np.ndarray, sr: int) -> None:
+    if len(text) <= 40:
+        while len(_CORTAS) >= 24:
+            _CORTAS.pop(next(iter(_CORTAS)), None)
+        _CORTAS[_clave(text, voice)] = (x, sr)
+
+
+def llegando(text: str, voice: str | None = None):
+    """The free voice while it is still arriving: (rate, pieces), or None if this one can't.
+
+    It starts talking ~0.3 s sooner, more the longer the sentence is.
+    """
+    text = hablable(text)
+    name, _, var = (voice or VOICE).partition("@")
+    if name.startswith(("azure:", "local:", "mia:")) or is_hindi(text) or _clave(text, voice) in _CORTAS:
+        return None
+    pitch, rate = VARIANTES.get(var, (PITCH, RATE))
+
+    def trozos():
+        import edge_tts
+        import soundfile as sf
+
+        loop = asyncio.new_event_loop()
+        voz = edge_tts.Communicate(text, name, rate=rate, pitch=pitch).stream()
+        mp3, visto, dicho, ini, x = b"", 0, 0, None, np.zeros(0, np.float32)
+        try:
+            fin = False
+            while not fin:
+                try:
+                    c = loop.run_until_complete(asyncio.wait_for(voz.__anext__(), 15))
+                    if c["type"] != "audio":
+                        continue
+                    mp3 += c["data"]
+                except StopAsyncIteration:
+                    fin = True
+                if not fin and len(mp3) - visto < 2880:  # about half a second at a time
+                    continue
+                visto = len(mp3)
+                if not mp3:
+                    break
+                x, _ = sf.read(io.BytesIO(mp3), dtype="float32")
+                listo = x if fin else x[:-2400]  # the last frames change once the next ones arrive
+                alto = np.flatnonzero(np.abs(listo) > 0.01)
+                if not len(alto):
+                    continue
+                if ini is None:
+                    ini = dicho = max(0, alto[0] - int(0.04 * 24000))
+                hasta = min(len(listo), alto[-1] + int(0.28 * 24000))
+                if hasta > dicho:
+                    yield listo[dicho:hasta]
+                    dicho = hasta
+            if ini is None:
+                raise RuntimeError("no audio")
+            _guarda_corta(text, voice, x[ini:dicho], 24000)
+        finally:
+            try:
+                loop.run_until_complete(voz.aclose())
+            except Exception:
+                pass
+            loop.close()
+
+    return 24000, trozos()
+
+
 def synth(text: str, voice: str | None = None, k: float | None = None) -> tuple[np.ndarray, int]:
     """Text -> (mono float32 audio with the Ultron effect, sample rate). Needs internet (Edge TTS)."""
     import edge_tts
@@ -223,6 +295,9 @@ def synth(text: str, voice: str | None = None, k: float | None = None) -> tuple[
 
             logging.getLogger(__name__).warning("Natural voice unavailable (%s)", exc)
             voice = "es-ES-XimenaNeural" if voice in local.MUJERES else VOICE
+    if k is None and (hecho := _CORTAS.get(_clave(text, voice))):
+        return hecho
+    pedida = voice
     name, _, var = (voice or VOICE).partition("@")
     pitch, rate = VARIANTES.get(var, (PITCH, RATE))
     raw = None
@@ -233,7 +308,7 @@ def synth(text: str, voice: str | None = None, k: float | None = None) -> tuple[
             import logging
 
             logging.getLogger(__name__).warning("Azure voice failed (%s); using Álvaro", exc)
-            name = VOICE
+            name, pedida, k = VOICE, None, 0.0 if k is None and not os.environ.get("ULTRON_FX") else k
 
     async def grab() -> bytes:
         buf = b""
@@ -248,7 +323,10 @@ def synth(text: str, voice: str | None = None, k: float | None = None) -> tuple[
         return buf
 
     data, sr = sf.read(io.BytesIO(raw or asyncio.run(grab())), dtype="float32")
-    return fx(_recorta(data, sr), sr, k), sr
+    x = fx(_recorta(data, sr), sr, k)
+    if k is None:
+        _guarda_corta(text, pedida, x, sr)
+    return x, sr
 
 
 def wav_bytes(

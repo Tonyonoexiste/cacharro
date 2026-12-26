@@ -4,11 +4,14 @@ Para **Windows 10 u 11**. Solo tienes que seguir los pasos en orden; no hace fal
 
 **Necesitas:** conexión a internet, micrófono, altavoces y 5 GB libres para instalarlo (después ocupa unos 2 GB, o 3 GB con tarjeta gráfica NVIDIA).
 
-## 1. Descarga el instalador
+## 1. Descarga y abre el instalador (`.exe`)
 
-Descarga [`Instalar-Cacharro.exe`](descargas/Instalar-Cacharro.exe) (botón **Download raw file**, la flecha hacia abajo) y haz doble clic.
+1. Pulsa aquí: **[Descargar Instalar-Cacharro.exe](https://github.com/Tonyonoexiste/cacharro/raw/main/descargas/Instalar-Cacharro.exe)**. No hace falta tener cuenta de GitHub.
+2. Si el navegador dice que el archivo no se descarga a menudo, elige **Conservar** (en Edge, los tres puntos `…` → **Conservar** → **Conservar de todos modos**).
+3. Abre la carpeta **Descargas** y haz **doble clic** en `Instalar-Cacharro.exe`.
+4. Si sale la ventana azul **Windows protegió su PC**: **Más información** → **Ejecutar de todas formas**. Sale porque el instalador no lleva una firma de pago.
 
-Si Windows avisa de que no conoce el programa: **Más información** → **Ejecutar de todas formas**. Sale porque el instalador no lleva una firma de pago.
+No hay que ejecutarlo como administrador ni instalar nada antes.
 
 ## 2. Pega tu clave de Gemini (gratis)
 
@@ -27,13 +30,18 @@ Al acabar, pulsa **Abrir Cacharro**.
 
 Espera un par de minutos y di: **«Oye cacharro, ¿qué hora es?»**
 
-Para abrir su ventana, usa el icono **Cacharro** del escritorio. Desde ahí cambias la voz, el color, tu personaje y las cuentas.
+## Abrir y cerrar Cacharro
+
+- **Abrirlo:** doble clic en el icono **Cacharro** del escritorio (también está en el menú Inicio). `Instalar-Cacharro.exe` ya no hace falta: puedes borrarlo.
+- **Su ventana:** con Cacharro encendido, el mismo icono abre la ventana. Desde ahí cambias la voz, el color, tu personaje y las cuentas.
+- **Apagarlo:** clic derecho en su icono junto al reloj → **Cerrar Cacharro**.
+- **Actualizarlo:** descarga el instalador otra vez y ábrelo. Tus ajustes, cuentas y recuerdos se quedan.
 
 **Para quitarlo:** Configuración de Windows → Aplicaciones → Aplicaciones instaladas → Cacharro → Desinstalar.
 
 ## En el móvil (opcional, solo Android 8 o posterior)
 
-1. Pasa [`Cacharro.apk`](descargas/Cacharro.apk) al móvil y ábrelo. Permite **instalar apps desconocidas** si lo pide.
+1. Desde el móvil, descarga [`Cacharro.apk`](https://github.com/Tonyonoexiste/cacharro/raw/main/descargas/Cacharro.apk) y ábrelo. Permite **instalar apps desconocidas** si lo pide.
 2. En el PC, clic derecho en el icono de Cacharro junto al reloj → **Conectar el móvil**.
 3. Escribe en la app la **dirección** y la **clave** que salen.
 
@@ -49,6 +57,7 @@ Se conectan desde la ventana de Cacharro, en **Ajustes**. Los pasos están en la
 |---|---|
 | «No se ha podido instalar» | Mira que tengas internet y 5 GB libres, y pulsa **Volver a intentarlo**. **Ver qué ha pasado** abre los detalles. |
 | No contesta al decir «cacharro» | Espera unos minutos la primera vez. Comprueba el micrófono en Windows: Configuración → Privacidad y seguridad → Micrófono. |
+| Al hacer doble clic en el `.exe` no pasa nada | Clic derecho en el archivo → **Propiedades** → marca **Desbloquear** → **Aceptar**, y ábrelo otra vez. |
 | Dice que falta la clave | Ábrelo y pega tu clave de Gemini en **Ajustes**. |
 | El móvil no conecta | Comprueba que los dos están en la misma wifi y que la dirección acaba en `:8765`. |
 

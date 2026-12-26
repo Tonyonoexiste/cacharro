@@ -76,7 +76,7 @@ _DEFAULTS = {
     "voice": "",  # "" = Ultron voice
     "wake_threshold": 0.5,
     "follow_up_s": 6,
-    "pause_s": 0.9,  # Cacharro: silence that ends a request (was 1.1 s)
+    "pause_s": 0.75,  # Cacharro: silence that ends a request (was 1.1 s, then 0.9)
 }
 _HALLUCINATION = re.compile(
     r"^\W*(thank you|thanks for watching|you|bye|\.+|okay|gracias|gracias por ver( el v[ií]deo)?|adi[oó]s|subt[ií]tulos.*|amara\.org.*|m[uú]sica)\W*$",
@@ -130,8 +130,8 @@ def load_settings() -> dict:
             s["voice"] = ""
         if s.get("follow_up_s") == 8:  # Cacharro: the old default
             s["follow_up_s"] = 6
-        if s.get("pause_s") == 1.1:  # Cacharro: the old default -> the snappier one
-            s["pause_s"] = 0.9
+        if s.get("pause_s") in (1.1, 0.9):  # Cacharro: the old defaults -> the snappier one
+            s["pause_s"] = 0.75
         return s
     except (OSError, ValueError):
         return dict(_DEFAULTS)
@@ -483,18 +483,27 @@ class Mouth:
             self.ready.put((gen, text, audio))
 
     def _natural(self, gen: int, text: str) -> bool:
-        """Cacharro: a voice made on this PC: play it while it is still being made."""
+        """Cacharro: play the voice while it is still being made (on this PC) or arriving."""
         from ultron import cacharro_voz_local as local
 
         voz = self.s.get("voice")
-        if self.en_juego or not local.es_local(voz) or float(os.environ.get("ULTRON_FX", "0") or 0) > 0:
+        if float(os.environ.get("ULTRON_FX", "0") or 0) > 0 or self.s["private_voice"]:
             return False
         llega: queue.Queue = queue.Queue()
         try:
-            sr, trozos, ventaja = local.trozos(text, voz)
+            if local.es_local(voz):
+                if self.en_juego:
+                    return False
+                sr, trozos, ventaja = local.trozos(text, voz)
+            else:  # the online voice, also as it arrives
+                from ultron import ultron_voice
+
+                if (viene := ultron_voice.llegando(text, voz or None)) is None:
+                    return False
+                (sr, trozos), ventaja = viene, 0.3
             llega.put(next(trozos))
         except Exception as exc:
-            log.info("Natural voice not ready (%s)", exc)
+            log.info("Voice not ready as it arrives (%s)", exc)
             return False  # synth() picks a normal one
         self.ready.put((gen, text, (llega, sr, ventaja)))
         try:
@@ -721,6 +730,11 @@ class Ears:
     def __init__(self, app: UltronApp):
         self.app = app
         self.restart = threading.Event()
+        from concurrent.futures import Future, ThreadPoolExecutor
+
+        self._oido = ThreadPoolExecutor(1, "cacharro-oido")
+        self._trabajo: Future = Future()  # the last early transcription
+        self._trabajo.set_result("")
 
     def _models(self, juego: bool = False):
         from faster_whisper import WhisperModel
@@ -924,36 +938,32 @@ class Ears:
         s = self.app.s
         start = last_voice = time.time()
         voiced = bool(frames) if voiced is None else voiced
+        # Cacharro: with the graphics card, it starts understanding the order at the first short
+        # silence; if you go on talking, that is thrown away. The wait and the work overlap.
+        adelanto = None
         while time.time() - start < 20:
             chunk = stream.read(CHUNK)[0][:, 0]
             frames.append(chunk)
             if float(np.sqrt(np.mean(chunk.astype(np.float32) ** 2))) > max(
                 noise * 2.5, 260
             ):
-                last_voice, voiced = time.time(), True
+                last_voice, voiced, adelanto = time.time(), True, None
             if voiced and time.time() - last_voice > s["pause_s"]:
                 break
+            if (
+                adelanto is None and voiced and getattr(self, "gpu", False)
+                and time.time() - last_voice > 0.35 and self._trabajo.done()
+            ):  # fmt: skip
+                hasta_aqui = np.concatenate(frames).astype(np.float32) / 32768.0
+                adelanto = self._trabajo = self._oido.submit(self._transcribe, stt, hasta_aqui)
             if not voiced and time.time() - start > 6:
                 # Cacharro: called and then silence: it beeped already, so it just stops listening
                 self.app.set_state("idle")
                 self.app.conversing = False
                 return
-        audio = np.concatenate(frames).astype(np.float32) / 32768.0
         self.app.set_state("thinking")
-        # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
-        # ("bug boundary"). For more accuracy set ULTRON_DESKTOP_STT=small (about 4x slower on CPU).
-        segs, _ = stt.transcribe(
-            audio,
-            language=LANG,
-            beam_size=5,
-            vad_filter=True,
-            without_timestamps=True,
-            # the hint words help the small CPU model; the GPU model hears fine without
-            # them (and they made it twice as slow)
-            initial_prompt=None if getattr(self, "gpu", False) else _STT_HINTS.format(cacharro_nombre.nombre()),
-            hotwords=os.environ.get("ULTRON_STT_HOTWORDS", "").strip() or None,
-        )
-        text = " ".join(seg.text for seg in segs).strip()
+        audio = np.concatenate(frames).astype(np.float32) / 32768.0
+        text = adelanto.result() if adelanto else self._transcribe(stt, audio)
         text = cacharro_nombre.quitar(text).strip()
         log.info("Heard: %s", text[:200])
         if not text or _HALLUCINATION.match(text):
@@ -973,6 +983,22 @@ class Ears:
             return
         self.app.conversing = False
         threading.Thread(target=self._answer, args=(text,), daemon=True).start()
+
+    def _transcribe(self, stt, audio) -> str:
+        # beam 5 + the words Ultron hears most: as fast as greedy here, fewer mishearings
+        # ("bug boundary"). For more accuracy set ULTRON_DESKTOP_STT=small (about 4x slower on CPU).
+        segs, _ = stt.transcribe(
+            audio,
+            language=LANG,
+            beam_size=5,
+            vad_filter=True,
+            without_timestamps=True,
+            # the hint words help the small CPU model; the GPU model hears fine without
+            # them (and they made it twice as slow)
+            initial_prompt=None if getattr(self, "gpu", False) else _STT_HINTS.format(cacharro_nombre.nombre()),
+            hotwords=os.environ.get("ULTRON_STT_HOTWORDS", "").strip() or None,
+        )
+        return " ".join(seg.text for seg in segs).strip()
 
     def _answer(self, text: str) -> None:
         # Cacharro: after a reply it only listens without "Cacharro" if the reply asked you

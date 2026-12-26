@@ -14,6 +14,7 @@ import logging
 import os
 import re
 import sys
+import threading
 import time
 from datetime import datetime, timedelta
 from email.utils import parseaddr
@@ -400,6 +401,7 @@ _GUARD_DESKTOP = (
     "Edge/Chrome, signed in as them; never say you can't. Never say something isn't on the "
     "screen before looking with desktop_elements in this turn. If what the user named isn't "
     "there, say so in one sentence and stop: don't press keys, go back or search to hunt for it. "
+    "To send a Discord message call discord_message once (it opens Discord and finds the person itself). "
 )
 _GUARD_CORE_TOOLS = (
     "You also have memory (remember, recall, forget), reminders (set_reminder, list_reminders, cancel_reminder), "
@@ -472,6 +474,7 @@ def _modules() -> tuple[Any, ...]:
     from ultron.server import (
         assistant_tools,
         browser_control,
+        cacharro_discord,
         cacharro_extras,
         cacharro_luces,
         pc_control,
@@ -483,6 +486,7 @@ def _modules() -> tuple[Any, ...]:
         pc_control,
         browser_control,
         assistant_tools,
+        cacharro_discord,
         cacharro_extras,
         cacharro_luces,
         sentinel_mode,
@@ -565,6 +569,30 @@ def _local(messages: list[dict[str, Any]]) -> dict[str, Any]:
     return r.json()["choices"][0]["message"]
 
 
+# Cacharro: one connection kept open. A new one for every question cost 0.1-0.9 s each time.
+_CLIENTE = httpx.Client(limits=httpx.Limits(keepalive_expiry=240), timeout=30)
+_ULTIMO = {"ts": 0.0}
+# How long to wait for its first word before asking the backup model (it used to be 20 s).
+PRIMERA_S = float(os.environ.get("CACHARRO_ESPERA_IA", "5") or 5)
+
+
+def calienta() -> None:
+    """Cacharro has just been called: have the connection to the AI open by the time the order ends."""
+    if time.time() - _ULTIMO["ts"] < 200:
+        return
+    _ULTIMO["ts"] = time.time()
+
+    def go() -> None:
+        try:
+            url, headers, _ = _endpoint(CLOUD_MODEL)
+            if headers:
+                _CLIENTE.head(url, timeout=5)  # no key, no cost: only opens it
+        except Exception:
+            logger.debug("Could not warm the connection", exc_info=True)
+
+    threading.Thread(target=go, daemon=True, name="cacharro-calienta").start()
+
+
 def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
     """One non-streamed completion: cloud combo first, local model as backup."""
     url, headers, model = _endpoint(CLOUD_MODEL)
@@ -579,7 +607,7 @@ def _chat(messages: list[dict[str, Any]], tools: bool) -> dict[str, Any]:
         body["model"] = attempt
         try:
             t = time.time()
-            r = httpx.post(url, json=body, headers=headers, timeout=httpx.Timeout(30, read=20))
+            r = _CLIENTE.post(url, json=body, headers=headers, timeout=httpx.Timeout(30, read=20))
             r.raise_for_status()
             data = r.json()
             _BRAIN.update(model=data.get("model", ""), ms=int((time.time() - t) * 1000))
@@ -616,15 +644,22 @@ def _chat_stream(  # -> Generator[str, None, dict]
         if "api.openai.com" in url:  # OpenAI's GPT-6 models refuse a temperature
             body.pop("temperature")
     content, calls, t = "", {}, time.time()
+    # With another model to turn to, don't wait long for a stuck one (thinking takes longer).
+    otro = bool(headers) and model_id != _backup(model_id) and _backup(model_id) is not None
+    primera = PRIMERA_S * (2 if effort else 1) if otro else 20
+    espera = {"connect": 5.0 if otro else 60.0, "read": primera, "write": 20.0, "pool": 5.0}
+    _ULTIMO["ts"] = t
     try:
-        with httpx.stream(
+        with _CLIENTE.stream(
             "POST",
             url,
             json=body,
             headers=headers,
-            timeout=httpx.Timeout(60, read=20),  # a stalled model hands over sooner
+            timeout=httpx.Timeout(**espera),  # a stalled model hands over sooner
         ) as r:
             r.raise_for_status()
+            if isinstance(t_o := getattr(getattr(r, "request", None), "extensions", {}).get("timeout"), dict):
+                t_o["read"] = 20  # it has started: from here on, a pause is normal
             for line in r.iter_lines():
                 if not line.startswith("data:"):
                     continue
@@ -1435,9 +1470,11 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 
 def _instant(conv: str, said: str) -> str | None:
     text = _FILLER.sub("", cacharro_nombre.quitar(said.strip()).replace("++", " plus plus"))  # Notepad++ isn't Notepad
-    from ultron.server import cacharro_extras, cacharro_luces, cacharro_memoria
+    from ultron.server import cacharro_discord, cacharro_extras, cacharro_luces, cacharro_memoria
 
-    for pat, act in [*cacharro_memoria.INSTANT, *cacharro_extras.INSTANT, *cacharro_luces.INSTANT, *_INSTANT]:
+    # «¿vienes?» at the end of a message keeps no "?" here; cacharro_discord puts it back
+    discord = cacharro_discord.INSTANT if desktop_control_enabled() else []
+    for pat, act in [*discord, *cacharro_memoria.INSTANT, *cacharro_extras.INSTANT, *cacharro_luces.INSTANT, *_INSTANT]:
         m = pat.fullmatch(text)
         if not m:
             continue
@@ -2520,6 +2557,8 @@ def ultron_presence_set(request: Request, body: dict[str, Any]) -> dict[str, Any
     _check(request, json_body=True)
     from ultron.server import sentinel_mode
 
+    if body.get("state") == "hearing":
+        calienta()
     sentinel_mode.set_presence(str(body.get("state", "idle"))[:20], body.get("pregunta") is True)
     return {"ok": True}
 
