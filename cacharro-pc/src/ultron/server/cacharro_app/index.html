@@ -357,15 +357,25 @@
     </div>
     <div class="card">
       <h2>Cuentas: correo y calendario</h2>
+      <form id="claveform">
+        <label for="cdir">Correo</label>
+        <input type="email" id="cdir" placeholder="tucorreo@gmail.com" autocomplete="off" required>
+        <div id="cclave">
+          <label for="cpw">Contraseña</label>
+          <input type="password" id="cpw" autocomplete="new-password">
+        </div>
+        <div class="hint" id="cayuda" style="margin-top:6px"></div>
+        <button class="btn p" id="add-c" style="margin-top:10px">Añadir correo</button>
+      </form>
+      <div class="hint" id="cmsg" role="status" style="margin-top:6px"></div>
+      <h3 style="margin:18px 0 8px;font-size:13px;color:var(--dim)">O entra desde Chrome (correo y calendario)</h3>
       <div class="row" style="flex-wrap:wrap;gap:10px">
-        <button class="btn p" id="login-g">Iniciar sesión con Google</button>
-        <button class="btn p" id="login-m">Iniciar sesión con Microsoft (Outlook / Hotmail)</button>
+        <button class="btn" id="login-g">Iniciar sesión con Google</button>
+        <button class="btn" id="login-m">Iniciar sesión con Microsoft (Outlook / Hotmail)</button>
       </div>
-      <div class="hint" style="margin-top:8px">Se abre Chrome: entras en tu cuenta como siempre y aceptas. Con eso Cacharro tiene a la vez el <b>correo</b> y el <b>calendario</b> de esa cuenta. Tu contraseña nunca pasa por Cacharro. Puedes añadir varias cuentas.</div>
       <div id="login-msg" class="hint" style="margin-top:10px"></div>
       <h3 style="margin:16px 0 4px;font-size:13px;color:var(--dim)">Correos</h3>
       <div id="cuentas"></div>
-      <div class="hint" id="cmsg" style="margin-top:4px"></div>
       <h3 style="margin:16px 0 4px;font-size:13px;color:var(--dim)">Calendarios</h3>
       <div id="cals"></div>
       <div class="hint" id="calmsg"></div>
@@ -378,15 +388,6 @@
         <label>ID de aplicación de Microsoft <span id="hint-msid"></span></label>
         <input type="text" id="msid" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx">
         <div class="hint">Google y Microsoft piden que cada programa tenga su propio ID. Se crean gratis una sola vez; cómo: CACHARRO.md › «Cuentas». Se guardan al pulsar «Iniciar sesión».</div>
-      </details>
-      <details style="margin-top:10px">
-        <summary class="hint" style="cursor:pointer">Otra forma para Gmail: contraseña de aplicación (solo correo)</summary>
-        <label>Dirección de Gmail</label>
-        <input type="email" id="gmail" placeholder="tucorreo@gmail.com">
-        <label>Contraseña de aplicación</label>
-        <input type="password" id="gmailpw" placeholder="16 letras (no es tu contraseña normal)">
-        <div class="hint">Créala en <a href="https://myaccount.google.com/apppasswords" target="_blank">myaccount.google.com/apppasswords</a> (necesitas la verificación en dos pasos).</div>
-        <button class="btn p" id="add-g" style="margin-top:10px">Añadir esta cuenta</button>
       </details>
       <div class="hint" style="margin-top:12px">Cacharro lee los no leídos de todas las cuentas y prepara borradores; antes de enviar o de tocar el calendario siempre te pregunta. Prueba: «¿tengo correos nuevos?», «¿qué tengo mañana?», «ponme dentista el jueves a las 5».</div>
     </div>
@@ -1172,7 +1173,7 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 function cmsg(t, cls = "") { const m = $("#cmsg"); m.className = "hint " + cls; m.textContent = t; }
 function pintaCuentas(cs, hayId) {
   $("#cuentas").innerHTML = cs.length ? cs.map((c, i) => `<div class="row" style="justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line)">
-      <span>${c.tipo === "outlook" ? "📨" : "✉️"} ${esc(c.correo)} <span class="hint">${c.tipo === "outlook" ? "Outlook" : "Gmail"}${i === 0 ? " · principal" : ""}</span></span>
+      <span>${c.tipo === "outlook" ? "📨" : "✉️"} ${esc(c.correo)} <span class="hint">${c.tipo === "outlook" ? "Outlook" : c.tipo === "gmail" ? "Gmail" : ""}${i === 0 ? " · principal" : ""}</span></span>
       <button class="btn" data-quitar="${esc(c.correo)}">Quitar</button></div>`).join("")
     : "<p class='hint'>Todavía no hay ningún correo.</p>";
   document.querySelectorAll("[data-quitar]").forEach((b) => b.onclick = async () => {
@@ -1182,11 +1183,32 @@ function pintaCuentas(cs, hayId) {
   });
   $("#hint-msid").textContent = hayId ? "(guardado)" : "";
 }
-$("#add-g").onclick = async () => {
-  cmsg("Comprobando con Google…");
-  try { const d = await api("/api/cacharro/correos", { method: "POST", body: JSON.stringify({ tipo: "gmail", correo: $("#gmail").value, clave: $("#gmailpw").value }) });
-    $("#gmail").value = ""; $("#gmailpw").value = ""; pintaCuentas(d.cuentas, d.outlook_id); cmsg("✓ Cuenta añadida", "ok"); }
+// la contraseña que pide cada correo no siempre es la de siempre: se explica según la dirección
+const AYUDA = {
+  gmail: `Google no deja usar aquí tu contraseña normal. Te da otra de 16 letras, solo para Cacharro:<br>1. Activa la <a href="https://myaccount.google.com/signinoptions/twosv" target="_blank">verificación en dos pasos</a>, si no la tienes.<br>2. <a href="https://myaccount.google.com/apppasswords" target="_blank">Crea la contraseña</a>: escribe «Cacharro» y pulsa Crear.<br>3. Copia las 16 letras y pégalas arriba.`,
+  yahoo: `Yahoo pide una contraseña de aplicación: créala en <a href="https://login.yahoo.com/account/security" target="_blank">la seguridad de tu cuenta</a> y pégala arriba.`,
+  icloud: `Apple pide una contraseña de app: créala en <a href="https://account.apple.com/account/manage" target="_blank">tu cuenta de Apple</a> › Inicio de sesión y seguridad, y pégala arriba.`,
+  outlook: "Microsoft ya no deja entrar con la contraseña en otros programas. Pulsa el botón y entra en tu cuenta desde Chrome.",
+  otro: "Se guarda en este ordenador, para leer y enviar tu correo. El calendario se conecta con los botones de abajo.",
+};
+function queCorreo() {
+  const d = $("#cdir").value.trim().toLowerCase().split("@")[1] || "", p = d.split(".")[0];
+  return /^(gmail|googlemail)$/.test(p) ? "gmail" : /^(outlook|hotmail|live|msn)$/.test(p) && d.includes(".") ? "outlook" : /^(yahoo|ymail|rocketmail)$/.test(p) ? "yahoo" : /^(icloud|me|mac)\.com$/.test(d) ? "icloud" : "otro";
+}
+function pintaAyuda() {
+  const q = queCorreo(); if ($("#cayuda").dataset.q === q) return;
+  $("#cayuda").dataset.q = q; $("#cayuda").innerHTML = AYUDA[q]; $("#cclave").hidden = q === "outlook";
+  $("#cpw").placeholder = q === "gmail" ? "16 letras" : ""; $("#add-c").textContent = q === "outlook" ? "Iniciar sesión con Microsoft" : "Añadir correo";
+}
+$("#cdir").oninput = pintaAyuda; pintaAyuda();
+$("#claveform").onsubmit = async (e) => {
+  e.preventDefault(); if (queCorreo() === "outlook") return login("outlook");
+  if (!$("#cpw").value) { cmsg("Escribe la contraseña.", "err"); return $("#cpw").focus(); }
+  cmsg("Comprobando…"); $("#add-c").disabled = true;
+  try { const d = await api("/api/cacharro/correos", { method: "POST", body: JSON.stringify({ tipo: "clave", correo: $("#cdir").value, clave: $("#cpw").value }) });
+    $("#cdir").value = ""; $("#cpw").value = ""; pintaAyuda(); pintaCuentas(d.cuentas, d.outlook_id); cmsg("✓ Correo añadido", "ok"); }
   catch (e) { cmsg("✗ " + e.message, "err"); }
+  $("#add-c").disabled = false;
 };
 // Cacharro: once the ids are saved, say so and keep the fields out of the way
 function pintaIds(g, m) {

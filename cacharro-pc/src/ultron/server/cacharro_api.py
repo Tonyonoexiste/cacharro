@@ -23,7 +23,7 @@ PUT  /api/cacharro/ajustes     change settings (AI provider and key, Gmail, colo
 GET  /api/cacharro/desktop     what the tray app applies (colour, voice, listen request)
 GET  /api/cacharro/correos     mail accounts (Gmail and Outlook) and the Outlook sign-in state
 POST /api/cacharro/correos     add one: {"tipo":"google"|"outlook"} (sign in in Chrome: mail + calendar)
-                               or {"tipo":"gmail","correo","clave"} (Gmail app password)
+                               or {"tipo":"clave","correo","clave"} (any mail, with its password)
 POST /api/cacharro/correos/quitar {"correo"}  remove one
 GET  /api/cacharro/calendarios connected calendars (Google and Outlook) and the sign-in state
 POST /api/cacharro/calendarios {"tipo":"google"|"outlook"}  connect one (Google opens this PC's browser)
@@ -1080,7 +1080,7 @@ def correos(request: Request) -> dict[str, Any]:
 class _Cuenta(BaseModel):
     tipo: str = "gmail"
     correo: str | None = Field(None, max_length=200)
-    clave: str | None = Field(None, max_length=100)
+    clave: str | None = Field(None, max_length=200)
 
 
 @router.post("/api/cacharro/correos")
@@ -1096,8 +1096,8 @@ def anadir_correo(req: _Cuenta, request: Request) -> dict[str, Any]:
             correo.outlook_empezar()
         elif req.tipo == "google":
             correo.google_empezar()
-        elif req.tipo == "gmail":
-            correo.anadir_gmail(req.correo or "", req.clave or "")
+        elif req.tipo in ("clave", "gmail"):  # "gmail": what the phone app sends
+            correo.anadir(req.correo or "", req.clave or "")
         else:
             raise HTTPException(400, "Tipo de correo desconocido")
     except (ValueError, RuntimeError) as exc:

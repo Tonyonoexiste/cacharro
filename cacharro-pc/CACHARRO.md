@@ -64,7 +64,15 @@ El color se comparte: lo cambias en el PC, en la bandeja o en el móvil y cambia
 
 ## Cuentas: correo y calendario (Google y Microsoft)
 
-En **Ajustes › Cuentas** pulsas **«Iniciar sesión con Google»** o **«Iniciar sesión con Microsoft (Outlook / Hotmail)»**: se abre **Chrome**, entras en tu cuenta como siempre y aceptas. Con eso Cacharro tiene **a la vez el correo y el calendario** de esa cuenta. Tu contraseña nunca pasa por Cacharro: solo se guarda un permiso (token), en este PC, en `%USERPROFILE%\.openjarvis\cuentas-correo.json` y `cuentas-calendario.json` (nunca en GitHub). Puedes añadir varias cuentas; la primera de correo es la principal.
+**Lo más sencillo (solo correo):** en **Ajustes › Cuentas** escribe tu **correo** y tu **contraseña** y pulsa **Añadir correo**. Cacharro busca el servidor y comprueba que funciona. Según el correo:
+- **Gmail:** Google no admite la contraseña normal. Pide una de 16 letras, que se crea en [myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords) con la verificación en dos pasos activada.
+- **Yahoo, iCloud y AOL:** también piden una contraseña de aplicación.
+- **Outlook y Hotmail:** Microsoft ya no admite contraseñas; hay que usar «Iniciar sesión con Microsoft».
+- **Otros** (tu operador, tu empresa…): la contraseña de siempre, si el correo admite IMAP.
+
+La contraseña se guarda solo en este PC, en `%USERPROFILE%\.openjarvis\cuentas-correo.json`.
+
+**Con el calendario también:** en **Ajustes › Cuentas** pulsas **«Iniciar sesión con Google»** o **«Iniciar sesión con Microsoft (Outlook / Hotmail)»**: se abre **Chrome**, entras en tu cuenta como siempre y aceptas. Con eso Cacharro tiene **a la vez el correo y el calendario** de esa cuenta. Así tu contraseña no pasa por Cacharro: solo se guarda un permiso (token), en este PC, en `%USERPROFILE%\.openjarvis\cuentas-correo.json` y `cuentas-calendario.json` (nunca en GitHub). Puedes añadir varias cuentas; la primera de correo es la principal.
 
 Cacharro lee los no leídos de todas las cuentas y prepara borradores; ve todos los calendarios juntos y puede **poner, cambiar, mover y borrar** eventos. Antes de enviar o de tocar el calendario siempre te dice qué va a hacer y espera tu «sí». Prueba: «¿tengo correos nuevos en el Outlook?», «¿qué tengo mañana?», «ponme dentista el jueves a las 5».
 
@@ -83,8 +91,6 @@ Google y Microsoft piden que cada programa tenga **su propio ID de aplicación**
 2. Nombre: `Cacharro`. Tipos de cuenta: **solo cuentas personales de Microsoft** (o «cualquier directorio y cuentas personales»).
 3. **URI de redirección**: plataforma **Cliente público/nativo (móvil y escritorio)** con `http://localhost`. Registrar.
 4. Copia el **Id. de aplicación (cliente)** (xxxxxxxx-xxxx-…). Los permisos (leer y enviar correo, calendario) se aceptan al iniciar sesión.
-
-**Otra forma para Gmail (solo correo):** una contraseña de aplicación de Google ([myaccount.google.com/apppasswords](https://myaccount.google.com/apppasswords), necesitas la verificación en dos pasos), en «Otra forma para Gmail».
 
 Desde el móvil también puedes pulsar «Iniciar sesión»: se abre Chrome **en el PC**, que es donde se guarda la cuenta.
 
