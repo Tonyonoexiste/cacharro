@@ -15,7 +15,8 @@ foreach ($f in git -c core.quotepath=off ls-files cacharro-pc/src cacharro-pc/co
 }
 $z.Dispose()
 $exe = "descargas\Instalar-Cacharro.exe"
-& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize "/out:$exe" "/win32icon:$aqui\cacharro.ico" "/win32manifest:$aqui\manifiesto.xml" "/resource:$zip,programa" "/resource:$aqui\cacharro.png,icono" /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$aqui\Instalador.cs"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /codepage:65001 /target:winexe /platform:x64 /optimize "/out:$exe" "/win32icon:$aqui\cacharro.ico" "/win32manifest:$aqui\manifiesto.xml" "/resource:$zip,programa" "/resource:$aqui\cacharro.png,icono" /r:System.Management.dll /r:System.IO.Compression.dll /r:System.IO.Compression.FileSystem.dll "$aqui\Instalador.cs"
 if ($LASTEXITCODE -ne 0) { throw "No compila" }
 Remove-Item $zip
+(Get-FileHash $exe -Algorithm SHA256).Hash + "  Instalar-Cacharro.exe" | Set-Content "$exe.sha256" -Encoding ascii
 "$n archivos, $([math]::Round((Get-Item $exe).Length / 1MB, 1)) MB"

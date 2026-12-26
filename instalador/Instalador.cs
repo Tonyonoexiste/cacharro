@@ -8,6 +8,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.IO;
 using System.IO.Compression;
+using System.Management;
 using System.Reflection;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -16,8 +17,11 @@ using System.Windows.Forms;
 using Microsoft.Win32;
 
 [assembly: AssemblyTitle("Instalador de Cacharro")]
+[assembly: AssemblyDescription("Instala Cacharro, asistente por voz de código abierto")]
+[assembly: AssemblyCompany("Tonyonoexiste (github.com/Tonyonoexiste/cacharro)")]
+[assembly: AssemblyCopyright("Código abierto, licencia Apache-2.0")]
 [assembly: AssemblyProduct("Cacharro")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
 
 static class Programa
 {
@@ -53,8 +57,15 @@ static class Programa
     public static void Parar()
     {
         if (EsPrueba) return;
-        using (var p = Process.Start(PowerShell("-Command \"Get-CimInstance Win32_Process | Where-Object { $_.Name -like 'python*' -and ($_.CommandLine -like '*ultron.ultron_desktop*' -or $_.CommandLine -like '*ultron.cli*serve*') } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }\"")))
-            p.WaitForExit(20000);
+        using (var q = new ManagementObjectSearcher("SELECT ProcessId, CommandLine FROM Win32_Process WHERE Name LIKE 'python%'"))
+        using (var procesos = q.Get())
+            foreach (ManagementBaseObject o in procesos)
+            {
+                string orden = o["CommandLine"] as string ?? "";
+                if (!orden.Contains("ultron.ultron_desktop") && !(orden.Contains("ultron.cli") && orden.Contains("serve"))) continue;
+                try { using (var p = Process.GetProcessById(Convert.ToInt32(o["ProcessId"]))) { p.Kill(); p.WaitForExit(5000); } }
+                catch (Exception) { } // ya se había cerrado
+            }
         Thread.Sleep(800);
     }
 
@@ -84,9 +95,12 @@ static class Programa
             if (todo) Borrar(Datos);
             else { Borrar(Path.Combine(Datos, "venv")); Borrar(Path.Combine(Datos, "python")); }
             if (!EsPrueba) MessageBox.Show("Cacharro se ha quitado." + (todo ? "" : " Tus ajustes siguen guardados por si vuelves."), "Cacharro");
-            // este mismo .exe está dentro: la carpeta se borra al cerrarse
-            var c = new ProcessStartInfo("cmd.exe", "/c ping -n 4 127.0.0.1 >nul & rmdir /s /q \"" + Destino + "\"");
-            c.UseShellExecute = false; c.CreateNoWindow = true; c.WorkingDirectory = Path.GetTempPath(); Process.Start(c);
+            // este mismo .exe está dentro y no se puede borrar abierto, pero sí mover: Windows vacía los temporales
+            var yo = Application.ExecutablePath;
+            if (yo.StartsWith(Destino + "\\", StringComparison.OrdinalIgnoreCase))
+                try { File.Move(yo, Path.Combine(Path.GetTempPath(), "Cacharro-desinstalado-" + Guid.NewGuid().ToString("N").Substring(0, 8) + ".exe")); } catch (Exception) { }
+            Directory.SetCurrentDirectory(Path.GetTempPath());
+            try { Borrar(Destino); } catch (Exception) { } // como mucho queda este .exe
         }
         catch (Exception e) { MessageBox.Show("No he podido quitarlo del todo: " + e.Message + "\n\nReinicia el ordenador y vuelve a intentarlo.", "Cacharro"); }
     }
@@ -255,7 +269,7 @@ class Ventana : Form
     {
         using (var r = Registry.CurrentUser.CreateSubKey(Programa.Registro))
         {
-            r.SetValue("DisplayName", "Cacharro"); r.SetValue("DisplayVersion", "1.0"); r.SetValue("DisplayIcon", yo); r.SetValue("InstallLocation", Programa.Destino);
+            r.SetValue("DisplayName", "Cacharro"); r.SetValue("DisplayVersion", "1.1"); r.SetValue("Publisher", "Tonyonoexiste"); r.SetValue("URLInfoAbout", "https://github.com/Tonyonoexiste/cacharro"); r.SetValue("DisplayIcon", yo); r.SetValue("InstallLocation", Programa.Destino);
             r.SetValue("UninstallString", "\"" + yo + "\" /desinstalar"); r.SetValue("NoModify", 1); r.SetValue("NoRepair", 1); r.SetValue("EstimatedSize", 2 << 20);
         }
     }

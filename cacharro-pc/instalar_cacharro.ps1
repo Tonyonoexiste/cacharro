@@ -4,6 +4,7 @@
 # -Prueba: instala en CACHARRO_PRUEBA, sin tocar nada más del PC ni arrancarlo.
 param([switch]$Auto, [switch]$Prueba)
 $ErrorActionPreference = "Stop"
+if ($Auto) { try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch {} }  # la ventana lo lee así
 $dir = Split-Path -Parent $MyInvocation.MyCommand.Path
 Set-Location $dir
 function Paso($t) { Write-Host "`n==> $t" -ForegroundColor Cyan }
@@ -33,10 +34,25 @@ function Sirve-Python($exe) {
     & $exe -c "import sys, tkinter, ssl; sys.exit(not (3, 11) <= sys.version_info[:2] <= (3, 13))" 2>$null | Out-Null
     return $LASTEXITCODE -eq 0
 }
-if (Sirve-Python $py) {
+function Tiene-Pip($exe) {
+    $ErrorActionPreference = "SilentlyContinue"
+    & $exe -m pip --version 2>$null | Out-Null
+    return $LASTEXITCODE -eq 0
+}
+# Una instalación cortada a la mitad (se cerró, se fue la luz, el antivirus quitó algo) deja Python sin pip.
+function Repara-Pip($exe) {
+    if (Tiene-Pip $exe) { return $true }
+    Write-Host "Se quedó a medias la otra vez: reparándolo."
+    $ErrorActionPreference = "SilentlyContinue"
+    & $exe -m ensurepip --upgrade --default-pip 2>$null | Out-Null
+    return (Tiene-Pip $exe)
+}
+if ((Sirve-Python $py) -and (Repara-Pip $py)) {
     Write-Host "Ya estaba."
 } else {
-    if (-not (Sirve-Python "$base\python.exe")) {
+    Para-Cacharro
+    # "completo": se crea al terminar de prepararlo; sin él, se descarga de nuevo
+    if (-not ((Test-Path "$base\completo") -and (Sirve-Python "$base\python.exe") -and (Tiene-Pip "$base\python.exe"))) {
         $ver = "3.13.16"
         $sha = "bbf675bb5e763c1efbb09a3a461b259d81598a63c30c4b0d7ea11b9f063df159"
         $zip = Join-Path $conf "python.zip"
@@ -55,10 +71,10 @@ if (Sirve-Python $py) {
         # en un Windows recién puesto faltan estas librerías de Microsoft, y la voz las necesita
         & "$base\python.exe" -m pip install msvc-runtime==14.51.36231 --no-warn-script-location --disable-pip-version-check -q
         if ($LASTEXITCODE -ne 0) { Write-Host "No se pudieron descargar las librerías de Microsoft. Comprueba internet." -ForegroundColor Red; exit 1 }
+        New-Item -ItemType File -Force "$base\completo" | Out-Null
     }
-    Para-Cacharro
     & "$base\python.exe" -m venv --clear $venv
-    if ($LASTEXITCODE -ne 0) { Write-Host "No se pudo preparar Python." -ForegroundColor Red; exit 1 }
+    if ($LASTEXITCODE -ne 0 -or -not (Repara-Pip $py)) { Write-Host "No se pudo preparar Python." -ForegroundColor Red; exit 1 }
 }
 
 Paso "2/7 Instalando Cacharro (la primera vez tarda bastante: son ~2 GB)"
@@ -66,6 +82,7 @@ $env:SETUPTOOLS_SCM_PRETEND_VERSION = "0.1.0"
 Para-Cacharro
 $q = if ($Auto) { @("--progress-bar", "off") } else { @("-q") }
 & $py -m pip install --upgrade pip --disable-pip-version-check -q
+if (-not (Repara-Pip $py)) { Write-Host "No se pudo preparar pip. Mira si el antivirus ha bloqueado algo." -ForegroundColor Red; exit 1 }
 & $py -m pip install -e ".[server,desktop,ultron-desktop,browser]" comtypes scipy onnxruntime @q
 if ($LASTEXITCODE -ne 0) { Write-Host "Falló la instalación de dependencias." -ForegroundColor Red; exit 1 }
 # Con tarjeta NVIDIA: librerías CUDA para entender la voz con la gráfica (más rápido y preciso).

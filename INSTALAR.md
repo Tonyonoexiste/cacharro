@@ -13,6 +13,15 @@ Para **Windows 10 u 11**. Solo tienes que seguir los pasos en orden; no hace fal
 
 No hay que ejecutarlo como administrador ni instalar nada antes.
 
+### ¿Dice que es un virus?
+
+Mira qué aviso sale, porque no todos significan lo mismo:
+
+- **«Windows protegió su PC», «editor desconocido» o «no se descarga a menudo»:** no ha encontrado ningún virus. Es un programa nuevo y sin firma de pago. Sigue los pasos de arriba.
+- **Un antivirus lo borra y da el nombre de un virus:** no lo desactives. Comprueba que lo has descargado de esta página y [abre un aviso](https://github.com/Tonyonoexiste/cacharro/issues) con el nombre del antivirus y del virus que dice. Suele ser una falsa alarma, pero es mejor mirarlo.
+
+Para saber que tu archivo es el original, abre PowerShell en la carpeta Descargas, escribe `Get-FileHash Instalar-Cacharro.exe` y compara el resultado con [`Instalar-Cacharro.exe.sha256`](descargas/Instalar-Cacharro.exe.sha256). Todo el código está a la vista: el instalador es [`instalador/Instalador.cs`](instalador/Instalador.cs).
+
 ## 2. Pega tu clave de Gemini (gratis)
 
 1. En la ventana del instalador, pulsa **Conseguir la mía gratis** y entra con tu cuenta de Google.
@@ -58,6 +67,7 @@ Se conectan desde la ventana de Cacharro, en **Ajustes**. Los pasos están en la
 | «No se ha podido instalar» | Mira que tengas internet y 5 GB libres, y pulsa **Volver a intentarlo**. **Ver qué ha pasado** abre los detalles. |
 | No contesta al decir «cacharro» | Espera unos minutos la primera vez. Comprueba el micrófono en Windows: Configuración → Privacidad y seguridad → Micrófono. |
 | Al hacer doble clic en el `.exe` no pasa nada | Clic derecho en el archivo → **Propiedades** → marca **Desbloquear** → **Aceptar**, y ábrelo otra vez. |
+| Pone `No module named pip` o se quedó a medias | Descarga otra vez el instalador y ábrelo: la versión nueva lo repara sola. |
 | Dice que falta la clave | Ábrelo y pega tu clave de Gemini en **Ajustes**. |
 | El móvil no conecta | Comprueba que los dos están en la misma wifi y que la dirección acaba en `:8765`. |
 
