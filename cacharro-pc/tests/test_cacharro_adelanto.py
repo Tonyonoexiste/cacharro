@@ -50,3 +50,47 @@ def test_the_wait_and_the_work_overlap(monkeypatch):
 def test_a_pause_in_the_middle_loses_nothing(monkeypatch):
     texto, veces, _ = _oye(monkeypatch, [0.8, 0.56, 0.8])
     assert texto.startswith("1.6"), (texto, veces)
+
+
+def _de_un_tiron(monkeypatch, dicho, sigue):
+    """«Cacharro, …» in one go. sigue: more voice came in while it was understanding."""
+    oido = []
+
+    class Stream:
+        def __init__(self):
+            self.xs = [True] * 12 + [False] * 6 + ([True] * 5 if sigue else [])
+            self.read_available = 0
+
+        def read(self, n):
+            if not self.xs:
+                ears.restart.set()
+            voz = self.xs.pop(0) if self.xs else False
+            return (np.full((n, 1), 3000 if voz else 0, np.int16), False)
+
+    st = Stream()
+
+    def burst(wake, audio):
+        st.read_available = ud.CHUNK if sigue else 0
+        return dicho
+
+    monkeypatch.setattr(ud.voice_id, "is_owner", lambda a: True)
+    monkeypatch.setattr(ud, "_ding", lambda: None)
+    mouth = NS(speaking=False, last_spoke=0.0, stop=lambda: None)
+    ears = ud.Ears(NS(s={"listening": True, "follow_up_s": 6}, hud_listening=False, conversing=False, set_state=lambda s: None, mouth=mouth))
+    ears.gpu = True
+    monkeypatch.setattr(ears, "burst_text", burst)
+    monkeypatch.setattr(ears, "_entendido", lambda audio, t: oido.append("ya"))
+
+    def hear(*a, **k):
+        oido.append("espera")
+        ears.restart.set()
+
+    monkeypatch.setattr(ears, "_hear", hear)
+    ears._loop(st, None, None)
+    return oido
+
+
+def test_a_whole_simple_order_is_answered_without_waiting(monkeypatch):
+    assert _de_un_tiron(monkeypatch, "Cacharro, ¿qué hora es?", False) == ["ya"]
+    assert _de_un_tiron(monkeypatch, "Cacharro, ¿qué hora es?", True) == ["espera"]
+    assert _de_un_tiron(monkeypatch, "Cacharro, cuéntame algo", False) == ["espera"]

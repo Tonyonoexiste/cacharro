@@ -49,7 +49,7 @@ os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 import httpx
 import numpy as np
 
-from ultron import cacharro_caracter, cacharro_censura, cacharro_gestos, cacharro_imagen, cacharro_juego, cacharro_ligero, cacharro_nombre, cacharro_voz_local, voice_id
+from ultron import cacharro_caracter, cacharro_censura, cacharro_gestos, cacharro_imagen, cacharro_juego, cacharro_ligero, cacharro_nombre, cacharro_rapido, cacharro_voz_local, voice_id
 from ultron.core.paths import get_config_dir
 
 # Cacharro: the venv may live outside the code folder (e.g. %USERPROFILE%\.openjarvis\venv,
@@ -915,6 +915,11 @@ class Ears:
                     # Cacharro: just "Cacharro…" (a pause before the request): wait for it
                     # instead of stopping at the first silence and asking "¿Sí? Dime".
                     said_more = bool(re.search(r"\w{2,}", heard[fin:]))
+                    # «Cacharro, ¿qué hora es?» in one go: the order is whole and already understood.
+                    # The small model (no graphics card) isn't trusted with names of programs.
+                    if quiet >= 6 and cacharro_rapido.completa(heard[fin:]) >= (1 if gpu else 2) and self._callado(stream, frames, noise):
+                        self._entendido(audio, heard)
+                        continue
                     self._hear(stream, stt, frames, noise, wake_word=True, voiced=said_more)
                 elif (
                     mouth.speaking
@@ -934,6 +939,16 @@ class Ears:
                     "speaking" if mouth.speaking else "follow" if follow else "idle"
                 )
 
+    @staticmethod
+    def _callado(stream, frames, noise) -> bool:
+        """Nothing more was said while it was understanding? What came in is kept in frames."""
+        while stream.read_available >= CHUNK:
+            c = stream.read(CHUNK)[0][:, 0]
+            frames.append(c)
+            if float(np.sqrt(np.mean(c.astype(np.float32) ** 2))) > max(noise * 2.5, 260):
+                return False
+        return True
+
     def _hear(self, stream, stt, frames, noise, wake_word: bool, voiced: bool | None = None) -> None:
         s = self.app.s
         start = last_voice = time.time()
@@ -950,6 +965,8 @@ class Ears:
                 last_voice, voiced, adelanto = time.time(), True, None
             if voiced and time.time() - last_voice > s["pause_s"]:
                 break
+            if adelanto is not None and adelanto.done() and cacharro_rapido.completa(cacharro_nombre.quitar(adelanto.result())):
+                break  # a simple order, whole: no need to wait for more
             if (
                 adelanto is None and voiced and getattr(self, "gpu", False)
                 and time.time() - last_voice > 0.35 and self._trabajo.done()
@@ -963,7 +980,10 @@ class Ears:
                 return
         self.app.set_state("thinking")
         audio = np.concatenate(frames).astype(np.float32) / 32768.0
-        text = adelanto.result() if adelanto else self._transcribe(stt, audio)
+        self._entendido(audio, adelanto.result() if adelanto else self._transcribe(stt, audio))
+
+    def _entendido(self, audio, text: str) -> None:
+        self.app.set_state("thinking")
         text = cacharro_nombre.quitar(text).strip()
         log.info("Heard: %s", text[:200])
         if not text or _HALLUCINATION.match(text):

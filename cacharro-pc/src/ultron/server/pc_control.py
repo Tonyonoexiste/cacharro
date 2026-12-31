@@ -218,13 +218,13 @@ def conoce(dicho: str) -> bool:
 _PROCESO = {"calc": "calculatorapp", "ms-settings:": "systemsettings", "wt": "windowsterminal", "control": "control"}
 
 
-def _match_processes(name: str) -> list[psutil.Process]:
-    """Running user apps whose exe or friendly name matches *name*."""
+def busca_exes(name: str) -> tuple[set[str], str, tuple[str, str] | None]:
+    """The programs behind an app's name: (exact exe names, its name with no spaces, its Store package)."""
     from ultron.server.app_tracker import _NAMES
 
     want = cacharro_apps.limpia(name.lower().strip().removesuffix(".exe"))
     if len(want) < 2:
-        return []
+        return set(), "", None
     exe_targets = {k for k, v in _NAMES.items() if re.search(rf"\b{re.escape(want)}\b", v.lower()) or want == k}
     alias = _ALIASES.get(want, want)
     exe_targets.add(_PROCESO.get(alias, alias))
@@ -232,12 +232,20 @@ def _match_processes(name: str) -> list[psutil.Process]:
     paquete = cacharro_apps.familia(app) if app else None
     if app and app.id.lower().endswith(".exe"):
         exe_targets.add(app.id.rsplit("\\", 1)[-1][:-4].lower())
+    return exe_targets, want.replace(" ", ""), paquete
+
+
+def _match_processes(name: str) -> list[psutil.Process]:
+    """Running user apps whose exe or friendly name matches *name*."""
+    exe_targets, want, paquete = busca_exes(name)
+    if not want:
+        return []
     procs = []
     for p in psutil.process_iter(["name", "username"]):
         exe = (p.info["name"] or "").lower().removesuffix(".exe")
         if exe in _PROTECTED or not p.info.get("username"):
             continue
-        if exe in exe_targets or (len(want) >= 4 and want.replace(" ", "") in exe):
+        if exe in exe_targets or (len(want) >= 4 and want in exe):
             procs.append(p)
         elif paquete:  # a Store app: its programs live in its package's folder
             try:

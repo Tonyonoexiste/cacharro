@@ -25,7 +25,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from ultron import cacharro_caracter, cacharro_gestos, cacharro_nombre, cacharro_pantalla
+from ultron import cacharro_caracter, cacharro_gestos, cacharro_nombre, cacharro_pantalla, cacharro_rapido
 from ultron.server.ultron_safety import log_action, recent_actions, redact
 
 logger = logging.getLogger(__name__)
@@ -401,6 +401,7 @@ _GUARD_DESKTOP = (
     "Edge/Chrome, signed in as them; never say you can't. Never say something isn't on the "
     "screen before looking with desktop_elements in this turn. If what the user named isn't "
     "there, say so in one sentence and stop: don't press keys, go back or search to hunt for it. "
+    "To put a window on another screen, minimise it or arrange it, call window_control once. "
     "To send a Discord message call discord_message once (it opens Discord and finds the person itself). "
 )
 _GUARD_CORE_TOOLS = (
@@ -496,6 +497,7 @@ def _modules() -> tuple[Any, ...]:
         from ultron.server import desktop_control
 
         modules.insert(2, desktop_control)
+        modules.append(cacharro_rapido)
     if _bugbounty_enabled():
         from ultron.server import bugbounty
 
@@ -1478,13 +1480,25 @@ _INSTANT: list[tuple[re.Pattern[str], Any]] = [
 ]
 
 
+# the time, sums, timers and windows: cacharro_rapido reads the words itself
+_RAPIDO = [(re.compile(r"(?s).{2,160}"), lambda m: cacharro_rapido.resuelve(m[0], desktop_control_enabled()))]
+
+
 def _instant(conv: str, said: str) -> str | None:
-    text = _FILLER.sub("", cacharro_nombre.quitar(said.strip()).replace("++", " plus plus"))  # Notepad++ isn't Notepad
+    """The answer without the AI, or None. First as it was said; then without the courtesies
+    («¿me puedes abrir Discord, porfa?» -> «abre Discord»)."""
+    out = _instant_de(conv, said, said)
+    corto = cacharro_rapido.directo(cacharro_nombre.quitar(said.strip()))
+    return out if out is not None or not corto or corto == said else _instant_de(conv, corto, said)
+
+
+def _instant_de(conv: str, texto: str, said: str) -> str | None:
+    text = _FILLER.sub("", cacharro_nombre.quitar(texto.strip()).replace("++", " plus plus"))  # Notepad++ isn't Notepad
     from ultron.server import cacharro_discord, cacharro_extras, cacharro_luces, cacharro_memoria
 
     # «¿vienes?» at the end of a message keeps no "?" here; cacharro_discord puts it back
     discord = cacharro_discord.INSTANT if desktop_control_enabled() else []
-    for pat, act in [*discord, *cacharro_memoria.INSTANT, *cacharro_extras.INSTANT, *cacharro_luces.INSTANT, *_INSTANT]:
+    for pat, act in [*discord, *cacharro_memoria.INSTANT, *cacharro_extras.INSTANT, *cacharro_luces.INSTANT, *_RAPIDO, *_INSTANT]:
         m = pat.fullmatch(text)
         if not m:
             continue

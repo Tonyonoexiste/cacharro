@@ -273,6 +273,11 @@ def pop_events() -> list[dict[str, Any]]:
     return out
 
 
+def pon_aviso(cuando: datetime, texto: str) -> None:
+    with _lock, db() as con:
+        con.execute("INSERT INTO reminders (due, text) VALUES (?,?)", (cuando.timestamp(), texto))
+
+
 def _parse_when(at: str | None, in_minutes: Any) -> datetime | None:
     if in_minutes not in (None, ""):
         try:
@@ -354,7 +359,7 @@ def _kv(key: str, value: str | None = None) -> str | None:
 
 
 def _scheduler() -> None:
-    """Fire due reminders and the daily morning brief (checked every 15 s)."""
+    """Fire due reminders and the daily morning brief (checked every 3 s: a timer can't be late)."""
     brief_at = os.environ.get("ULTRON_BRIEF_TIME", "08:00")
     while True:
         try:
@@ -367,8 +372,8 @@ def _scheduler() -> None:
                     "UPDATE reminders SET done=1 WHERE id=?", [(r[0],) for r in due]
                 )
             for _id, text in due:
-                push_event("reminder", f"Reminder: {text}")
-                _telegram(f"⏰ Reminder: {text}")
+                push_event("reminder", f"Recordatorio: {text}")
+                _telegram(f"⏰ {text}")
             now = datetime.now()
             today = now.strftime("%Y-%m-%d")
             # ponytail: one brief per day, between the set time and noon (PC may boot late).
@@ -389,7 +394,7 @@ def _scheduler() -> None:
                 _telegram(f"☀️ {text}")
         except Exception:
             logger.warning("Ultron scheduler error", exc_info=True)
-        time.sleep(15)
+        time.sleep(3)
 
 
 def _warm_vision() -> None:
@@ -743,11 +748,7 @@ def run(name: str, args: dict[str, Any], said: str) -> Any:
             return "I need what to remind about and when (local 'YYYY-MM-DD HH:MM' or in_minutes)."
         if when < datetime.now() - timedelta(minutes=1):
             return f"{when:%Y-%m-%d %H:%M} is in the past. Ask the user for the right time."
-        with _lock, db() as con:
-            con.execute(
-                "INSERT INTO reminders (due, text) VALUES (?,?)",
-                (when.timestamp(), text),
-            )
+        pon_aviso(when, text)
         return f"Reminder set for {_nice(when)}: {text}"
 
     if name == "list_reminders":
