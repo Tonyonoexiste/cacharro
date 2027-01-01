@@ -115,6 +115,17 @@ cambia archivos ni ejecuta programas. Hace falta tener Claude Code instalado y c
 
 Para abrirlo otra vez: acceso **Cacharro** del escritorio o `Iniciar Cacharro.cmd`.
 
+## Actualizaciones
+
+Al encenderse, y cada 6 horas, compara `src/ultron/cacharro_version.json` con el de GitHub. Si el de allí es mayor, lo dice
+y sale el botón **Actualizar** (también en Ajustes › Actualizaciones). No instala nada sin pulsarlo, y solo desde el propio PC.
+
+- Instalado con el `.exe` o el ZIP: descarga `Instalar-Cacharro.exe`, comprueba su SHA-256 y lo abre con `/actualizar`.
+- Carpeta de git: `git pull --ff-only` y se reinicia. Si hay cambios sin guardar, no toca nada.
+
+**Al publicar una versión:** sube el número y cambia `novedades` en `cacharro_version.json` *antes* de `instalador/crear.ps1`,
+y sube a la vez el `.exe` y su `.sha256`. Sin subir el número, nadie recibe el aviso.
+
 ## Hablarle desde el móvil
 
 1. Instala `Cacharro.apk` (en la carpeta `descargas` del repositorio).

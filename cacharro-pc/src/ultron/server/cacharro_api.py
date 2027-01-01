@@ -64,7 +64,7 @@ from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, Field
 
 from ultron import cacharro_caracter, cacharro_censura, cacharro_gestos, cacharro_voz_local
-from ultron.server import cacharro_extras, cacharro_memoria
+from ultron.server import cacharro_actualiza, cacharro_extras, cacharro_memoria
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -363,6 +363,7 @@ def estado(request: Request) -> dict[str, Any]:
         "gesto": _GESTO,
         "nombre": lk["nombre"],
         "juego": cacharro_extras.JUEGO,
+        "actualizacion": cacharro_actualiza.ESTADO if _is_local(request) else None,
         "version": int((APP_DIR / "index.html").stat().st_mtime),  # the open window reloads when it changes
     }
 
@@ -482,6 +483,29 @@ def apagar(request: Request) -> dict[str, bool]:
         raise HTTPException(403, "Solo se puede apagar desde el propio ordenador.")
     _APAGAR["at"] = time.time()
     return {"ok": True}
+
+
+@router.get("/api/cacharro/actualizacion")
+def actualizacion(request: Request) -> dict[str, Any]:
+    """This copy's version, and GitHub's (asked now)."""
+    _guard(request)
+    try:
+        cacharro_actualiza.mira()
+    except Exception as exc:
+        raise HTTPException(502, "No he podido mirarlo. Comprueba internet.") from exc
+    return {**cacharro_actualiza.ESTADO, "tengo": cacharro_actualiza.version()}
+
+
+@router.post("/api/cacharro/actualizar")
+def actualizar(request: Request) -> dict[str, Any]:
+    _guard(request, json_body=True)
+    if not _is_local(request):
+        raise HTTPException(403, "Solo se puede actualizar desde el propio ordenador.")
+    try:
+        cacharro_actualiza.empieza()
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+    return cacharro_actualiza.ESTADO
 
 
 @router.get("/api/cacharro/desktop")

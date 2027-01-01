@@ -43,8 +43,8 @@ Espera un par de minutos y di: **«Oye cacharro, ¿qué hora es?»**
 
 - **Abrirlo:** doble clic en el icono **Cacharro** del escritorio (también está en el menú Inicio). `Instalar-Cacharro.exe` ya no hace falta: puedes borrarlo.
 - **Su ventana:** con Cacharro encendido, el mismo icono abre la ventana. Desde ahí cambias la voz, el color, tu personaje y las cuentas.
-- **Apagarlo:** clic derecho en su icono junto al reloj → **Cerrar Cacharro**.
-- **Actualizarlo:** descarga el instalador otra vez y ábrelo. Tus ajustes, cuentas y recuerdos se quedan.
+- **Apagarlo:** botón **Apagar Cacharro** de su ventana, o clic derecho en su icono junto al reloj → **Cerrar Cacharro**. Se queda apagado hasta que lo abras tú (o enciendas el ordenador, si elegiste que se abriera solo).
+- **Actualizarlo:** al encenderse mira si hay una versión nueva, te avisa y en su ventana sale el botón **Actualizar**: él se cierra, se actualiza y se vuelve a abrir. Tus ajustes, cuentas y recuerdos se quedan. Si tu versión es anterior a la 1.2 no tiene ese botón: descarga el instalador otra vez y ábrelo.
 
 **Para quitarlo:** Configuración de Windows → Aplicaciones → Aplicaciones instaladas → Cacharro → Desinstalar.
 

@@ -483,7 +483,7 @@ def create_app(
     app.include_router(research_router)
     app.include_router(analytics_router)
     from ultron import ultron_voice
-    from ultron.server import app_tracker, assistant_tools, cacharro_apps
+    from ultron.server import app_tracker, assistant_tools, cacharro_actualiza, cacharro_apps
     from ultron.server.ultron_brain import ultron_router
 
     app.include_router(ultron_router)
@@ -495,6 +495,8 @@ def create_app(
     assistant_tools.start()  # reminders + daily morning brief
     if os.name == "nt":  # Cacharro: so the first "abre…" doesn't wait for Windows' list
         threading.Thread(target=cacharro_apps.todas, daemon=True, name="cacharro-apps").start()
+        if "PYTEST_CURRENT_TEST" not in os.environ:  # Cacharro: is there a newer version on GitHub?
+            threading.Thread(target=cacharro_actualiza.vigila, daemon=True, name="cacharro-version").start()
     include_all_routes(app)
 
     # Restore SendBlue channel bindings from database on startup

@@ -164,7 +164,8 @@ Write-Host "Hecho. La pantalla sí se puede apagar sola; eso no afecta a Cacharr
 
 Paso "6/7 Permiso del cortafuegos para el móvil (pide permiso de administrador)"
 $rule = "New-NetFirewallRule -DisplayName 'Cacharro (puerto $port)' -Direction Inbound -Protocol TCP -LocalPort $port -Action Allow -Profile Private,Domain -ErrorAction SilentlyContinue | Out-Null"
-if ($movil) { try {
+if ($env:CACHARRO_ACTUALIZA -eq "1") { Write-Host "Ya se hizo al instalarlo." }
+elseif ($movil) { try {
     Start-Process powershell -Verb RunAs -Wait -ArgumentList "-NoProfile", "-Command", $rule
     Write-Host "Regla creada (puerto $port, solo redes privadas)."
 } catch {

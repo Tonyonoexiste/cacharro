@@ -64,6 +64,11 @@
   #apagarbtn { position: absolute; top: 106px; right: 18px; z-index: 3; padding: 8px 14px; border-radius: 999px;
     border: 1px solid var(--line); background: rgba(6,10,14,.75); color: var(--dim); cursor: pointer; font: inherit; font-size: 13px; }
   #apagarbtn:hover { border-color: #ff4d4d; color: #ff6b6b; }
+  #nueva { position: fixed; top: 14px; left: 50%; transform: translateX(-50%); z-index: 6; width: min(520px, calc(100vw - 32px));
+    padding: 14px 16px; border-radius: 14px; border: 1px solid var(--c); background: var(--panel); box-shadow: 0 8px 30px #000a; }
+  #nueva[hidden] { display: none; }
+  #nueva p { margin: 4px 0 12px; color: var(--dim); font-size: 13px; }
+  #nueva .row { margin: 0; }
   #callarbtn { margin-top: 14px; pointer-events: auto; padding: 10px 22px; border-radius: 999px; border: 1px solid var(--line);
     background: rgba(6,10,14,.75); color: var(--dim); cursor: pointer; font: inherit; font-size: 15px; }
   #callarbtn:hover, #callarbtn.on { border-color: var(--c); color: var(--text, #fff); }
@@ -154,6 +159,11 @@
   <button data-tab="ajustes"><span>⚙️</span>Ajustes</button>
   <button data-tab="movil"><span>📱</span>Móvil</button>
 </nav>
+
+<div id="nueva" role="status" hidden>
+  <b id="nuevat"></b><p id="nuevan"></p>
+  <div class="row" id="nuevab"><button class="btn p" id="actbtn">Actualizar</button><button class="btn" id="luegobtn">Más tarde</button></div>
+</div>
 
 <main>
   <section class="tab on" id="t-esfera">
@@ -449,6 +459,11 @@
       <label>Token del bot <span id="hint-tg"></span></label>
       <input type="password" id="tg" placeholder="Te lo da @BotFather en Telegram">
       <div class="hint">Para hablarle a Cacharro por Telegram. Se aplica al reiniciar Cacharro.</div>
+    </div>
+    <div class="card">
+      <h2>Actualizaciones</h2>
+      <div class="row"><button class="btn" id="mirabtn" type="button">Buscar actualizaciones</button><span id="miramsg" class="hint" role="status"></span></div>
+      <div class="hint"><span class="nom">Cacharro</span> lo mira solo cada vez que se enciende y te avisa. No instala nada hasta que pulsas «Actualizar».</div>
     </div>
     <div class="row" style="max-width:720px"><button class="btn p" id="guardar">Guardar</button><span id="guardado" class="hint"></span></div>
     <p></p>
@@ -771,13 +786,33 @@ $("#nomform").onsubmit = async (e) => {
     const n = (await api("/api/cacharro/estado")).nombre; pintaNombre(n); $("#nomin").value = n; $("#nommsg").textContent = "✓ Hecho. Ahora di «oye " + n + "»."; }
   catch (x) { $("#nommsg").textContent = "✗ " + x.message; }
 };
-let lastAt = 0, version = 0;
+let lastAt = 0, version = 0, luego = "";
+function pintaNueva(a) {
+  const va = a && (a.fase === "bajando" || a.fase === "instalando"), mal = a && a.fase === "error";
+  $("#nueva").hidden = !a || !a.nueva || (!va && luego === a.nueva);
+  if ($("#nueva").hidden) return;
+  $("#nuevat").textContent = a.fase === "bajando" ? "Descargando la actualización… " + (a.pct ? a.pct + " %" : "")
+    : a.fase === "instalando" ? "Actualizando…" : mal ? "No se ha podido actualizar" : "Hay una versión nueva (" + a.nueva + ")";
+  $("#nuevan").textContent = va ? "Cacharro se cerrará y se abrirá solo en unos minutos. No pierdes tus ajustes." : mal ? a.error : a.novedades;
+  $("#nuevab").hidden = va; $("#nuevab").style.display = va ? "none" : ""; $("#actbtn").textContent = mal ? "Volver a intentarlo" : "Actualizar";
+}
+$("#luegobtn").onclick = () => { luego = nuevaV; $("#nueva").hidden = true; };
+$("#actbtn").onclick = async () => {
+  try { pintaNueva(await api("/api/cacharro/actualizar", { method: "POST", body: "{}" })); } catch (e) { $("#nuevan").textContent = e.message; }
+};
+$("#mirabtn").onclick = async () => {
+  $("#miramsg").textContent = "Mirando…";
+  try { const a = await api("/api/cacharro/actualizacion"); luego = ""; pintaNueva(a);
+    $("#miramsg").textContent = a.nueva ? "Hay una versión nueva: " + a.nueva + " (tienes la " + a.tengo + ")." : "✓ Tienes la última versión (" + a.tengo + ")."; }
+  catch (e) { $("#miramsg").textContent = e.message; }
+};
+let nuevaV = "";
 async function poll() {
   if (document.hidden) return; // minimizada: no pregunta nada
   try {
     const d = await api("/api/cacharro/estado");
     if (version && d.version !== version && !/^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName || "")) { location.hash = document.querySelector(".tab.on").id.slice(2); location.reload(); return; }
-    version = version || d.version;
+    version = version || d.version; nuevaV = d.actualizacion?.nueva || ""; pintaNueva(d.actualizacion);
     sphere.state = d.estado; $("#callarbtn").classList.toggle("on", d.estado === "speaking"); $("#estado").textContent = (STATES[d.estado] || STATES.idle).txt;
     pintaNombre(d.nombre); pintaJuego(d.juego); if ($("#t-listas").classList.contains("on") && d.ultimo.at !== lastAt) cargaListas(); if ($("#t-memoria").classList.contains("on") && d.ultimo.at !== lastAt) { cargaMemoria(); cargaListas(); }
     if (d.color !== LOOK.color || d.acento !== LOOK.acento) applyColors(d.color, d.acento);

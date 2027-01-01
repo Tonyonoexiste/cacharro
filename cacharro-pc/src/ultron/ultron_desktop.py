@@ -1711,7 +1711,7 @@ class UltronApp:
                     ):  # don't read out stale reminders
                         self.mouth.say(_persona(ev["text"]))
                         if self.icon is not None:
-                            self.icon.notify(ev["text"][:250], "Ultron")
+                            self.icon.notify(ev["text"][:250], "Cacharro")
             except Exception:
                 pass
             # the float and Pilot's pill follow quickly
@@ -1925,28 +1925,38 @@ class UltronApp:
             pass
 
     def apagar(self) -> None:
-        """Cacharro: the app's "Apagar" button: close everything and stay off."""
-        log.info("Apagado desde la app")
-        self.mouth.stop()
-        user32 = ctypes.windll.user32
+        """Cacharro: the app's "Apagar" button and the tray's "Cerrar": close everything and stay off.
+
+        The process ends at once (TerminateProcess): leaving the normal way closed the sound
+        library while the ears were still reading the microphone, which crashed, and the
+        watchdog took that for an accident and started it again."""
+        from ultron.cacharro_guardian import APAGADO
+
+        log.info("Apagado a mano")
+        try:
+            (HOME_DIR / APAGADO).touch()
+        except OSError:
+            log.exception("Couldn't leave the mark")
+        for paso in (self.mouth.stop, self._cierra_ventanas, self._quita_icono, stop_services, stop_server):
+            try:
+                paso()
+            except Exception:
+                log.exception("Turning off: %s", paso)
+        k32 = ctypes.windll.kernel32
+        k32.GetCurrentProcess.restype = ctypes.c_void_p
+        k32.TerminateProcess(ctypes.c_void_p(k32.GetCurrentProcess()), 0)
+
+    def _cierra_ventanas(self) -> None:
         for name in ("Cacharro", "Ultron"):  # the app/HUD windows (Edge)
             if hwnd := _hud_window(name):
-                user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
-        stop_services()
-        self.done = True
-        try:
-            if self.icon is not None:
-                self.icon.stop()
-        except Exception:
-            pass
-        time.sleep(1)
-        os._exit(0)  # 0: the watchdog doesn't start it again
+                ctypes.windll.user32.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
 
-    def quit(self, icon, _item) -> None:
-        self.mouth.stop()
-        stop_services()
-        self.done = True
-        icon.stop()
+    def _quita_icono(self) -> None:
+        if self.icon is not None:
+            self.icon.visible = False  # otherwise Windows leaves it there until the mouse goes over it
+
+    def quit(self, _icon, _item) -> None:
+        self.apagar()
 
     def _boot(self) -> None:
         self.set_state("starting")

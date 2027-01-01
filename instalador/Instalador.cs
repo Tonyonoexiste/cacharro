@@ -1,5 +1,6 @@
 // Instalador de Cacharro: un solo .exe con todo el programa dentro. Lo compila crear.ps1.
 // Copia el programa a %LOCALAPPDATA%\Programs\Cacharro y lanza instalar_cacharro.ps1 -Auto.
+// Con /actualizar lo hace sin preguntar nada y vuelve a abrir Cacharro (lo usa su botón «Actualizar»).
 // Con /desinstalar lo quita (lo usa «Aplicaciones instaladas» de Windows).
 // Para pruebas: con CACHARRO_PRUEBA=<carpeta> instala ahí solo, sin tocar el resto del PC, y guarda fotos de la ventana.
 using System;
@@ -41,7 +42,7 @@ static class Programa
         {
             if (!primero) { MessageBox.Show("El instalador de Cacharro ya está abierto.", "Cacharro"); return; }
             if (args.Length > 0 && args[0] == "/desinstalar") { Desinstalar(); return; }
-            Application.Run(new Ventana());
+            Application.Run(new Ventana(args.Length > 0 && args[0] == "/actualizar"));
         }
     }
 
@@ -120,8 +121,11 @@ class Ventana : Form
     readonly object cierre = new object();
     double meta, va; bool instalando, hecho; Process hijo; string ultimoPaso = "", fallo = "";
 
-    public Ventana()
+    readonly bool sola; // actualizar: con los ajustes que ya había, sin preguntar
+
+    public Ventana(bool actualizar)
     {
+        sola = actualizar;
         AutoScaleDimensions = new SizeF(96, 96); AutoScaleMode = AutoScaleMode.Dpi;
         Text = "Instalar Cacharro"; ClientSize = new Size(520, 470); BackColor = Fondo; ForeColor = Texto; Font = new Font("Segoe UI", 10);
         FormBorderStyle = FormBorderStyle.FixedSingle; MaximizeBox = false; StartPosition = FormStartPosition.CenterScreen;
@@ -148,6 +152,14 @@ class Ventana : Form
         reloj.Interval = 40; reloj.Tick += delegate { Avanza(); }; reloj.Start();
         FormClosing += Cerrando;
         if (File.Exists(Path.Combine(Programa.Destino, "pyproject.toml"))) { boton.Text = "Actualizar"; detalle.Text = "Ya tienes Cacharro: se actualizará sin perder tus ajustes. Deja la clave vacía para seguir con la que tienes."; }
+        if (sola)
+        {
+            Text = "Actualizar Cacharro"; despierto.Checked = false; // lo que se eligió al instalar ya está puesto
+            arranque.Checked = !Programa.EsPrueba && Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run", "Ultron", null) != null;
+            string ajustes = Path.Combine(Programa.Datos, "cloud-keys.env");
+            movil.Checked = !File.Exists(ajustes) || !Regex.IsMatch(File.ReadAllText(ajustes), @"(?m)^CACHARRO_REMOTO=0");
+            if (!Programa.EsPrueba) Shown += delegate { Empezar(); };
+        }
         if (Programa.EsPrueba)
         {
             StartPosition = FormStartPosition.Manual; Location = new Point(-3000, -3000); ShowInTaskbar = false;
@@ -182,7 +194,7 @@ class Ventana : Form
         if (disco.AvailableFreeSpace < 5L << 30) { MessageBox.Show(this, "Hacen falta 5 GB libres en el disco " + disco.Name + " para instalarlo. Haz sitio y vuelve a intentarlo.", "Cacharro"); return; }
         foreach (var c in new Control[] { clavel, gratis, clave, arranque, movil, despierto, registro }) c.Visible = false;
         paso.Visible = barra.Visible = true; detalle.SetBounds(paso.Left, barra.Bottom + LogicalADpi(10), barra.Width, LogicalADpi(70)); detalle.ForeColor = Tenue; paso.ForeColor = Texto;
-        boton.BackColor = Panel_; boton.ForeColor = Tenue; boton.Cursor = Cursors.Default; boton.Text = "Instalando…"; fallo = ""; va = 0; meta = 0.04; instalando = true;
+        boton.BackColor = Panel_; boton.ForeColor = Tenue; boton.Cursor = Cursors.Default; boton.Text = sola ? "Actualizando…" : "Instalando…"; fallo = ""; va = 0; meta = 0.04; instalando = true;
         Di("Copiando Cacharro", "Puedes seguir usando el ordenador mientras tanto.");
         bool a = arranque.Checked, m = movil.Checked, d = despierto.Checked;
         new Thread(delegate() { Instala(k, a, m, d); }) { IsBackground = true }.Start();
@@ -212,6 +224,7 @@ class Ventana : Form
             p.WorkingDirectory = Programa.Destino; p.RedirectStandardOutput = p.RedirectStandardError = true; p.StandardOutputEncoding = p.StandardErrorEncoding = Encoding.UTF8;
             p.EnvironmentVariables["CACHARRO_CLAVE"] = k; // no en la línea de órdenes, que la ven otros programas
             p.EnvironmentVariables["CACHARRO_ARRANQUE"] = a ? "1" : "0"; p.EnvironmentVariables["CACHARRO_MOVIL"] = m ? "1" : "0"; p.EnvironmentVariables["CACHARRO_DESPIERTO"] = d ? "1" : "0";
+            if (sola) p.EnvironmentVariables["CACHARRO_ACTUALIZA"] = "1";
             if (Programa.EsPrueba) p.EnvironmentVariables["CACHARRO_PRUEBA"] = Programa.Datos;
             hijo = new Process { StartInfo = p };
             hijo.OutputDataReceived += delegate(object s, DataReceivedEventArgs e) { Linea(e.Data, k); };
@@ -258,10 +271,11 @@ class Ventana : Form
         else
         {
             paso.ForeColor = Color.FromArgb(255, 120, 120); boton.Text = "Volver a intentarlo"; registro.Visible = true;
-            Di("No se ha podido instalar", (ultimoPaso == "1" || ultimoPaso == "2" ? "Comprueba que tienes internet y vuelve a intentarlo. Lo ya descargado se aprovecha." : "Vuelve a intentarlo.") + (fallo == "" ? "" : "\n" + fallo));
+            Di(sola ? "No se ha podido actualizar" : "No se ha podido instalar", (ultimoPaso == "1" || ultimoPaso == "2" ? "Comprueba que tienes internet y vuelve a intentarlo. Lo ya descargado se aprovecha." : "Vuelve a intentarlo.") + (fallo == "" ? "" : "\n" + fallo));
         }
         Foto(bien ? "3-listo" : "3-fallo");
         if (Programa.EsPrueba) { Environment.ExitCode = bien ? 0 : 1; Close(); }
+        else if (bien && sola) { AbrirCacharro(); Close(); }
     }
 
     /// Para que salga en «Aplicaciones instaladas» y se pueda quitar desde ahí.
@@ -269,9 +283,14 @@ class Ventana : Form
     {
         using (var r = Registry.CurrentUser.CreateSubKey(Programa.Registro))
         {
-            r.SetValue("DisplayName", "Cacharro"); r.SetValue("DisplayVersion", "1.1"); r.SetValue("Publisher", "Tonyonoexiste"); r.SetValue("URLInfoAbout", "https://github.com/Tonyonoexiste/cacharro"); r.SetValue("DisplayIcon", yo); r.SetValue("InstallLocation", Programa.Destino);
+            r.SetValue("DisplayName", "Cacharro"); r.SetValue("DisplayVersion", Version_()); r.SetValue("Publisher", "Tonyonoexiste"); r.SetValue("URLInfoAbout", "https://github.com/Tonyonoexiste/cacharro"); r.SetValue("DisplayIcon", yo); r.SetValue("InstallLocation", Programa.Destino);
             r.SetValue("UninstallString", "\"" + yo + "\" /desinstalar"); r.SetValue("NoModify", 1); r.SetValue("NoRepair", 1); r.SetValue("EstimatedSize", 2 << 20);
         }
+    }
+    static string Version_()
+    {
+        var m = Regex.Match(File.ReadAllText(Path.Combine(Programa.Destino, @"src\ultron\cacharro_version.json")), "\"version\": \"([\\d.]+)\"");
+        return m.Success ? m.Groups[1].Value : "1";
     }
     static void AbrirCacharro()
     {

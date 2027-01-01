@@ -1,7 +1,8 @@
 """Cacharro: run the app in a child process and start it again if it crashes.
 
 The audio and tray libraries are native code; a crash there (Windows heap corruption)
-can't be caught in Python. Quit from the tray exits with 0 and ends this too.
+can't be caught in Python. Turning it off leaves the APAGADO mark first, so it stays off
+even if that native code crashes while closing.
 On its own and importing next to nothing, because it stays open all day just waiting.
 """
 
@@ -11,6 +12,7 @@ import sys
 import time
 
 log = logging.getLogger("ultron.desktop")
+APAGADO = "apagado"  # file in the data folder: turned off on purpose
 
 
 def vigila() -> None:
@@ -25,9 +27,11 @@ def vigila() -> None:
     )
     args = [a for a in sys.argv[1:] if a != "--child"]
     crashes: list[float] = []
+    marca = home / APAGADO
     while True:
+        marca.unlink(missing_ok=True)
         rc = subprocess.call([sys.executable, "-m", "ultron.ultron_desktop", "--child", *args])
-        if rc == 0:
+        if rc == 0 or marca.exists():
             return
         now = time.time()
         crashes = [t for t in crashes if now - t < 300] + [now]
